@@ -1,0 +1,104 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fffaf3;
+  --fg: #2b2420;
+  --muted: #7a6d63;
+  --accent: #c2743a;
+  --card: #ffffff;
+  --border: #eadfd3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1b18;
+    --fg: #f3ebe3;
+    --muted: #b3a597;
+    --accent: #e39a5f;
+    --card: #2a2420;
+    --border: #3d342d;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 16px;
+}
+h1 {
+  font-size: 22px;
+  margin: 4px 0 12px;
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+section {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+input[type='email'],
+input[type='url'],
+input[name='code'] {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 6px;
+  display: flex;
+  gap: 16px;
+}
+legend {
+  padding: 0;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+button.link {
+  background: none;
+  color: var(--accent);
+  padding: 4px 0;
+}
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: #d04a3a;
+  min-height: 1em;
+}
+details {
+  margin-top: 8px;
+  color: var(--muted);
+}
+#server-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}

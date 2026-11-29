@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 // Tauri ждёт фронтенд на фиксированном порту в режиме разработки.
@@ -12,5 +13,11 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        settings: resolve(import.meta.dirname, 'settings.html'),
+      },
+    },
   },
 });

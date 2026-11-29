@@ -13,4 +13,10 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.strict,
+  {
+    rules: {
+      // С noUncheckedIndexedAccess в работе с массивами звука «!» уместен и читается проще.
+      '@typescript-eslint/no-non-null-assertion': 'off',
+    },
+  },
 );

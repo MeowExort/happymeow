@@ -1,6 +1,60 @@
+mod hit;
+mod overlay;
+mod tray;
+
+use tauri::Manager;
+
+/// Окно, в котором живёт кот.
+pub const CAT_WINDOW: &str = "cat";
+/// Окно настроек и входа в аккаунт.
+pub const SETTINGS_WINDOW: &str = "settings";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("не удалось запустить приложение Хэппи");
+        // Второй запуск приложения просто открывает настройки уже запущенного.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = tray::open_settings(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .manage(overlay::CatRect::default())
+        .invoke_handler(tauri::generate_handler![
+            overlay::set_cat_rect,
+            overlay::overlay_info,
+            tray::set_tray_state,
+            tray::open_settings_window,
+            tray::quit_app,
+        ])
+        .setup(|app| {
+            // На macOS кот не должен появляться в Dock и в переключателе приложений.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            overlay::create_cat_window(app.handle())?;
+            tray::create(app.handle())?;
+            overlay::start_cursor_watch(app.handle().clone());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Закрытие окна настроек не завершает приложение: кот остаётся жить.
+            if window.label() == SETTINGS_WINDOW {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("не удалось запустить приложение Хэппи")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                // Выходим только по явной команде «Выход» (код задан), а не когда закрылись окна.
+                if code.is_none() && app.get_webview_window(CAT_WINDOW).is_some() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

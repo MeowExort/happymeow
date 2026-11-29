@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Хэппи — настройки</title>
+    <link rel="stylesheet" href="/src/settings/settings.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Хэппи</h1>
+
+      <section id="account">
+        <h2>Аккаунт</h2>
+        <div id="account-offline" hidden>
+          <p class="muted">
+            Сервер не настроен, поэтому Хэппи живёт только на этом компьютере. Чтобы кот ходил за
+            вами между компьютерами, укажите адрес сервера ниже и войдите.
+          </p>
+        </div>
+        <form id="login-email" hidden>
+          <label>Почта <input type="email" name="email" required autocomplete="email" /></label>
+          <button type="submit">Получить код</button>
+        </form>
+        <form id="login-code" hidden>
+          <p class="muted">Мы отправили код на <b id="code-email"></b>.</p>
+          <label
+            >Код из письма
+            <input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required
+          /></label>
+          <button type="submit">Войти</button>
+          <button type="button" id="code-back" class="link">Другая почта</button>
+        </form>
+        <div id="logged-in" hidden>
+          <p>Вы вошли как <b id="user-email"></b>.</p>
+          <p id="user-status"></p>
+          <button type="button" id="logout" class="link">Выйти</button>
+        </div>
+        <p id="account-error" class="error" role="alert"></p>
+        <details>
+          <summary>Адрес сервера</summary>
+          <form id="server-form">
+            <input name="server" type="url" placeholder="https://api.happymeow.ru" />
+            <button type="submit">Сохранить</button>
+          </form>
+        </details>
+      </section>
+
+      <section>
+        <h2>Кот</h2>
+        <fieldset>
+          <legend>Стиль</legend>
+          <label><input type="radio" name="style" value="cartoon" /> Мультяшный</label>
+          <label><input type="radio" name="style" value="chibi" /> Чиби</label>
+        </fieldset>
+        <label>Размер <input type="range" name="catHeight" min="80" max="320" step="10" /></label>
+        <label><input type="checkbox" name="sound" /> Мяукать и мурчать</label>
+        <label>Громкость <input type="range" name="volume" min="0" max="1" step="0.05" /></label>
+        <label><input type="checkbox" name="quiet" /> Не мешать (больше спит, не носится)</label>
+        <label><input type="checkbox" name="hidden" /> Спрятать кота</label>
+      </section>
+
+      <section>
+        <h2>Подпевание</h2>
+        <label><input type="checkbox" name="sing" /> Подпевать музыке (через микрофон)</label>
+        <p class="muted">
+          Хэппи слушает музыку через микрофон, ловит ритм и мяукает в тон. Попробуйте без музыки:
+        </p>
+        <button type="button" id="demo">Спеть демо-песенку</button>
+      </section>
+
+      <section>
+        <h2>Запуск</h2>
+        <label><input type="checkbox" id="autostart" /> Запускать вместе с системой</label>
+        <button type="button" id="quit" class="link">Выйти из приложения</button>
+      </section>
+    </main>
+    <script type="module" src="/src/settings/main.ts"></script>
+  </body>
+</html>

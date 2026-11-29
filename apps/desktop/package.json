@@ -7,14 +7,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vitest run"
   },
   "dependencies": {
     "@happymeow/shared": "workspace:*",
-    "@tauri-apps/api": "^2.9.0"
+    "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/plugin-autostart": "^2.7.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.4",
+    "@types/node": "^22.20.7",
     "vite": "^7.2.4"
   }
 }
