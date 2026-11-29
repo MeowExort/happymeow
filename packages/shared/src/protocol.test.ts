@@ -30,6 +30,8 @@ describe('переход кота между компьютерами', () => {
 describe('проверка сообщений', () => {
   it('принимает правильные и отбрасывает мусор', () => {
     expect(isClientMessage({ type: 'active' })).toBe(true);
+    expect(isClientMessage({ type: 'active', claim: true })).toBe(true);
+    expect(isClientMessage({ type: 'active', claim: 'yes' })).toBe(false);
     expect(
       isClientMessage({ type: 'hello', device: { id: 'x', name: 'Mac', platform: 'macos' } }),
     ).toBe(true);

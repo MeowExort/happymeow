@@ -66,8 +66,11 @@ export type SyncedSettings = Pick<AppSettings, 'style' | 'sound' | 'quiet'>;
 
 export type ClientMessage =
   | { type: 'hello'; device: DeviceInfo }
-  /** Пользователь что-то делает на этом компьютере (двигает мышь, печатает). */
-  | { type: 'active' }
+  /**
+   * Пользователь что-то делает на этом компьютере (двигает мышь, печатает).
+   * claim: позвали кота кнопкой, он переходит сюда сразу, без паузы.
+   */
+  | { type: 'active'; claim?: boolean }
   /** Снимок кота. Принимается только от устройства, где кот сейчас живёт. */
   | { type: 'cat'; cat: CatSnapshot }
   | { type: 'settings'; settings: Partial<SyncedSettings> };
@@ -127,7 +130,7 @@ export function isClientMessage(value: unknown): value is ClientMessage {
       );
     }
     case 'active':
-      return true;
+      return m.claim === undefined || typeof m.claim === 'boolean';
     case 'cat':
       return isCatSnapshot(m.cat);
     case 'settings':

@@ -124,7 +124,7 @@ export function startSync(opts: SyncOptions): SyncHandle {
     claim() {
       catIsHere = true;
       lastActiveSent = Date.now();
-      send({ type: 'active' });
+      send({ type: 'active', claim: true });
     },
     settingsChanged(patch) {
       const synced: Partial<SyncedSettings> = {};

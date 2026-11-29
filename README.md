@@ -35,9 +35,29 @@ pnpm build    # установщик для текущей системы
 - **macOS**: правый клик по приложению → «Открыть» → «Открыть».
 - **Windows**: в окне SmartScreen «Подробнее» → «Выполнить в любом случае».
 
+## Сервер
+
+Сервер нужен для входа по почте, выдачи доступа и перехода кота между компьютерами.
+Без него приложение работает само по себе, кот живёт на одном компьютере.
+
+Локально (нужен PostgreSQL 16):
+
+```sh
+cp apps/server/.env.example apps/server/.env   # заполнить DATABASE_URL и ADMIN_EMAILS
+cd apps/server && node --env-file=.env --import tsx src/index.ts
+```
+
+На сервере: `cp apps/server/.env.example .env`, заполнить, затем `docker compose up -d`.
+Перед ним нужен HTTPS-прокси (например, Caddy). Админка открывается по адресу `/admin`:
+вход по коду на почту из `ADMIN_EMAILS`, там же выдаётся и закрывается доступ.
+
+Чтобы приложение ходило на сервер, адрес задаётся при сборке (`VITE_SERVER_URL`) или вручную
+в настройках приложения.
+
 ## Проверки
 
 ```sh
 pnpm format:check && pnpm lint && pnpm typecheck
+pnpm -r test   # тестам сервера нужен PostgreSQL, адрес в TEST_DATABASE_URL
 cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy -- -D warnings
 ```

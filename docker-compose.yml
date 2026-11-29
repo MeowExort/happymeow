@@ -1,0 +1,35 @@
+# Сервер и база для запуска на VPS или локально:
+#   cp apps/server/.env.example .env   # заполнить
+#   docker compose up -d
+# Перед сервером нужен HTTPS-прокси (Caddy, nginx), он же отдаёт сайт.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: happy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-happy}
+      POSTGRES_DB: happymeow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'happy']
+      interval: 5s
+      retries: 10
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://happy:${POSTGRES_PASSWORD:-happy}@db:5432/happymeow
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
