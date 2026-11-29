@@ -1,0 +1,17 @@
+/* Окно прозрачное: видно только кота, всё остальное — рабочий стол. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+#cat {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

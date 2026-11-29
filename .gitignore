@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+# временные файлы нарезки кадров
+tools/sprites/.work/
+tools/sprites/__pycache__/
+.venv/
+apps/desktop/src-tauri/gen/
