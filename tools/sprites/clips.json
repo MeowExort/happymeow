@@ -1,0 +1,160 @@
+{
+  "$comment": "Ролики Хэппи из Figma Weave (Kling, 5 с). Подписанные ссылки действуют до 06.12.2026. После первого запуска исходники лежат в assets/source/ и ссылки больше не нужны.",
+  "fps": 12,
+  "clips": [
+    {
+      "style": "cartoon",
+      "name": "walk",
+      "loop": true,
+      "startPose": "walk",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/22804278099362989fe4517e132863e06112d313.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=cd5c6d6d672e711e9976c4464ed29bab8ac8a20f6d578538d8e1c42aa5cb51ac"
+    },
+    {
+      "style": "cartoon",
+      "name": "zoomies",
+      "loop": true,
+      "startPose": "run",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/7ff37f372625509c0316ebf42dd8f2e58af16697.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=40888b69147d7fdf0b16e44055c5da50fa0ddb8c07d75469ce1ee6bca32025db"
+    },
+    {
+      "style": "cartoon",
+      "name": "idle",
+      "loop": true,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/5a7f82af7aafecadadf4482d1b4b5832ea1af265.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=465bd9d1bee76c958d5da4706a1851ce669bf453c4652f8dc06fa29802128c9c"
+    },
+    {
+      "style": "cartoon",
+      "name": "groom",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/a3fbcc2183166665cb740c0dfa78f34f164986e7.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=6498bac51ab0d6ff9f315fff98a7616ec7e6694ff2f60aa79830789162120bea"
+    },
+    {
+      "style": "cartoon",
+      "name": "lie_down",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/172aea1fea509205de80b7254b2b9079f713e328.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=5133d12fe8a91ec98037dc5bcb9b27163ffb2e348ec4643a5ad310dfac48ccbc"
+    },
+    {
+      "style": "cartoon",
+      "name": "fall_asleep",
+      "loop": false,
+      "startPose": "loaf",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/592dc09fe31ccbd4f2be9a36702e5209747ca160.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=c9d2d63cc6e236592bd180906f683458b16278904aa3bfaed476edef3124d8c7"
+    },
+    {
+      "style": "cartoon",
+      "name": "sleep",
+      "loop": true,
+      "startPose": "sleep",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/ce68b58b81626ab6224a3507d5fcc035af183bd7.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=55f57f9db8dadf459dd219c3ce812755870bb8e6a5c037f244afc1a5c2865d3b"
+    },
+    {
+      "style": "cartoon",
+      "name": "wake_up",
+      "loop": false,
+      "startPose": "sleep",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/3f255b7089d8d6d6258cdc00fe9ee95ad396aea8.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=5a9792e65ac92afac04215bcaa605a781ddb142fd614e59974837a92ff7219fb"
+    },
+    {
+      "style": "cartoon",
+      "name": "stretch",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/e3d04bccf19d808d0c95cab8467697942a558952.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=2e469964de2570758e2168743e053d3dc1c3278243dc0fe0a0411e529b74102f"
+    },
+    {
+      "style": "cartoon",
+      "name": "jump",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/13889e22120dd5067a596dbfa8563cb867149572.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=b72d1ea59d934a09a973b516e199fe81d7d1508fcee9fab4256f7a29ee439468"
+    },
+    {
+      "style": "cartoon",
+      "name": "get_up",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/eef46ed695c4b9cc92d595c0f1cf0708df42ff88.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=543ae2f1e604770cf3f8d5df872a279918f4300c9b79a87d95d6a76dc552f03c"
+    },
+    {
+      "style": "chibi",
+      "name": "walk",
+      "loop": true,
+      "startPose": "walk",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/0f15242c20aaebabbef026cb0f86b691c8a47755.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=be5c9597c79bbf7dbf8c7536cdf2caad136c670a3db97b5e003045ef9a86329e"
+    },
+    {
+      "style": "chibi",
+      "name": "zoomies",
+      "loop": true,
+      "startPose": "run",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/fcc2d5fb6e8bcbdc31d131a3803064c2531f8373.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=eed480c46c54b73d57498b34061eeaef2fddf93c4df69bc4d75770c0c2c1cb2e"
+    },
+    {
+      "style": "chibi",
+      "name": "idle",
+      "loop": true,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/7fd8a669265213ceb843cff8a6e9834c2dfa523c.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=315e046fb37da89507b64e33c3c875892a9e42ef41b28dd69e6acbbe59138fed"
+    },
+    {
+      "style": "chibi",
+      "name": "groom",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/67d2bc5e0ce65175a6685b2b2caeb4f7f3f8eb62.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=a1a0b91ba4a1f89e2fbb3edbfa90b25888f4f0d5287045f6e1b1e67b068ee490"
+    },
+    {
+      "style": "chibi",
+      "name": "lie_down",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/eeb4eb1788029c5cfaefedb1fa42d6090e9d0e67.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=0678bc38e21fbd6fb83b9c52dd1e85bb5c59b0ff867eb81ea2aecf6f03445364"
+    },
+    {
+      "style": "chibi",
+      "name": "fall_asleep",
+      "loop": false,
+      "startPose": "loaf",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/5294b5750264ab4a81813f0c0e7905bb773bad6b.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=7a25bb58209c496c2b12e430f0e050fca488d2c3b19035fac947c9af308b519f"
+    },
+    {
+      "style": "chibi",
+      "name": "sleep",
+      "loop": true,
+      "startPose": "sleep",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/730f7cd4bb950315ee2d08411752cf30e463bdef.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=578a36cc8ee95b7545660b245ecd3f5ef09c3a6ed5507cd7778f8db196a311dc"
+    },
+    {
+      "style": "chibi",
+      "name": "wake_up",
+      "loop": false,
+      "startPose": "sleep",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/a6c6519919d96396268e94e7e45232e40119756d.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=7189a6e10723889f84d3a29d285087bc42c7b25c1f567ce888838b65a69805fa"
+    },
+    {
+      "style": "chibi",
+      "name": "stretch",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/9727c82762579667df956d3e17b699d7a3d62929.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=212a9155ff83e3091b7232d80b6fb1c186999a10b84e08025d9fa24f86cfd0d6"
+    },
+    {
+      "style": "chibi",
+      "name": "jump",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/9ab8b607351f2184f65642c770e709b6942126fa.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=e2f687c2771462a4fca56cfde226e7cfa91e2554b6dfac864dadd45335f310e6"
+    },
+    {
+      "style": "chibi",
+      "name": "get_up",
+      "loop": false,
+      "startPose": "sit",
+      "url": "https://blobs.figma.com/blobs/us/download/figma-videos-production/video/8569c047f58837195b7b16606a2c45f1392e6b9e.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQ4GOSFWC3WM52WPH%2F20261129%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261129T120000Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=7c6a3432fe8b8219afecf1a6a5ee19e922ae5b618e66c131f347ccdefb0d1b73"
+    }
+  ]
+}

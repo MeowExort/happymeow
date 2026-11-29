@@ -1,6 +1,6 @@
 pnpm-lock.yaml
 apps/desktop/src-tauri/target
 apps/desktop/src-tauri/gen
-apps/desktop/assets
+apps/desktop/public/cat
 tools/sprites/clips.json
 dist

@@ -1,0 +1,53 @@
+name: Спрайты
+
+# Пересобирает спрайт-листы кота из роликов и коммитит результат в ту же ветку.
+on:
+  push:
+    paths:
+      - 'tools/sprites/**'
+      - '.github/workflows/sprites.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sprites-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sprites:
+    name: Нарезка кадров
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/sprites/requirements.txt
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Модель для удаления фона (кэш)
+        uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: u2net-isnet-anime
+      - run: pip install -r tools/sprites/requirements.txt
+      - name: Нарезка
+        run: python tools/sprites/sprites.py
+      - name: Коммит результата
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git lfs install
+          git add assets/source apps/desktop/public/cat
+          if git diff --cached --quiet; then
+            echo "Ничего не изменилось"
+            exit 0
+          fi
+          git commit -m "Спрайты: пересборка из роликов"
+          git push
