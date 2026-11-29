@@ -78,6 +78,9 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
     devDependencies:
       '@types/node':
         specifier: ^22.20.7
@@ -91,12 +94,22 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
-      tsx:
-        specifier: ^4.23.15
-        version: 4.23.15
       ws:
         specifier: ^8.23.1
         version: 8.23.1
+
+  apps/site:
+    dependencies:
+      '@happymeow/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      vite:
+        specifier: ^7.2.4
+        version: 7.3.8(@types/node@22.20.7)(tsx@4.23.15)
 
   packages/shared: {}
 

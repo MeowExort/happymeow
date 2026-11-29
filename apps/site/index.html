@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Хэппи — кот на вашем рабочем столе</title>
+    <meta
+      name="description"
+      content="Хэппи — настоящий кот, который живёт поверх окон: гуляет, спит, мурчит, когда его гладят, и подпевает вашей музыке. Windows, macOS и Linux."
+    />
+    <meta property="og:title" content="Хэппи — кот на вашем рабочем столе" />
+    <meta
+      property="og:description"
+      content="Гуляет, спит, мурчит и подпевает музыке. Переходит за вами с компьютера на компьютер."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐾</text></svg>"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="logo" href="#">🐾 Хэппи</a>
+      <nav>
+        <a href="#features">Что умеет</a>
+        <a href="#download">Скачать</a>
+        <a href="#access">Доступ</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-text">
+          <h1>Кот, который живёт у вас на рабочем столе</h1>
+          <p class="lead">
+            Хэппи — настоящий кот, нарисованный с фотографий. Он гуляет по краю экрана, умывается,
+            засыпает к ночи, мурчит, когда его гладят, и мяукает в такт вашей музыке.
+          </p>
+          <div class="cta">
+            <a class="btn primary" href="#access">Получить доступ</a>
+            <a class="btn" href="#download">Скачать</a>
+          </div>
+          <div class="styles" role="radiogroup" aria-label="Стиль кота">
+            <span>Стиль:</span>
+            <button type="button" data-style="cartoon" aria-pressed="true">мультяшный</button>
+            <button type="button" data-style="chibi" aria-pressed="false">чиби</button>
+          </div>
+        </div>
+        <div class="stage" id="stage" title="Погладьте Хэппи">
+          <canvas id="cat" aria-label="Хэппи гуляет"></canvas>
+          <img id="poster" alt="Хэппи" hidden />
+          <div class="notes" id="notes" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section id="features" class="features">
+        <h2>Что умеет Хэппи</h2>
+        <div class="grid">
+          <article>
+            <div class="ico">🚶</div>
+            <h3>Гуляет поверх окон</h3>
+            <p>Ходит по нижнему краю экрана и не мешает работать: клики проходят сквозь него.</p>
+          </article>
+          <article>
+            <div class="ico">🌙</div>
+            <h3>Живёт по часам</h3>
+            <p>Днём умывается и потягивается, к вечеру носится, ночью сворачивается и спит.</p>
+          </article>
+          <article>
+            <div class="ico">💛</div>
+            <h3>Мурчит от ласки</h3>
+            <p>Наведите мышку — замурчит. Можно взять на руки и пересадить в другое место.</p>
+          </article>
+          <article>
+            <div class="ico">🎵</div>
+            <h3>Подпевает музыке</h3>
+            <p>Слышит ноты в вашей музыке и мяукает на ту же ноту в своей кошачьей октаве.</p>
+          </article>
+          <article>
+            <div class="ico">💻</div>
+            <h3>Ходит за вами</h3>
+            <p>Пересели за другой компьютер — Хэппи уйдёт за край экрана и придёт туда.</p>
+          </article>
+          <article>
+            <div class="ico">🤫</div>
+            <h3>Тихий режим</h3>
+            <p>На созвоне кот не мяукает. Можно спрятать его в один клик из трея.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="download" class="download">
+        <h2>Скачать</h2>
+        <p class="muted">Приложение для компьютера. Мобильные версии будут позже.</p>
+        <div class="platforms">
+          <a class="platform" data-dl href="#"> <strong>Windows</strong><span>10 и 11</span> </a>
+          <a class="platform" data-dl href="#">
+            <strong>macOS</strong><span>Apple Silicon и Intel</span>
+          </a>
+          <a class="platform" data-dl href="#">
+            <strong>Linux</strong><span>AppImage, deb, rpm</span>
+          </a>
+        </div>
+        <details>
+          <summary>Система предупреждает о неизвестном разработчике</summary>
+          <p>
+            Сборки пока не подписаны. На macOS нажмите на приложение правой кнопкой → «Открыть» →
+            «Открыть». На Windows в окне SmartScreen нажмите «Подробнее» → «Выполнить в любом
+            случае».
+          </p>
+        </details>
+      </section>
+
+      <section id="access" class="access">
+        <h2>Получить доступ</h2>
+        <p>
+          Пока Хэппи раздаём по приглашениям, бесплатно. Оставьте почту. Когда доступ откроют,
+          войдите в приложении по коду из письма.
+        </p>
+        <form id="access-form" novalidate>
+          <input
+            type="email"
+            name="email"
+            required
+            placeholder="ваша@почта.ru"
+            autocomplete="email"
+            aria-label="Почта"
+          />
+          <button class="btn primary" type="submit">Хочу Хэппи</button>
+        </form>
+        <p class="form-msg" id="access-msg" role="status"></p>
+      </section>
+    </main>
+
+    <footer>
+      <p>Хэппи — настоящий кот. Его портреты нарисованы по фотографиям, мяуканье синтезировано.</p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

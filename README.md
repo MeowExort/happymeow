@@ -9,6 +9,8 @@
 | ----------------- | ------------------------------------------------------------------ |
 | `apps/desktop`    | Приложение для Windows, macOS и Linux (Tauri 2, Rust + TypeScript) |
 | `apps/server`     | Сервер: аккаунты, доступ, синхронизация кота (Node.js, PostgreSQL) |
+| `apps/site`       | Сайт с живым Хэппи и заявкой на доступ (Vite)                      |
+| `deploy`          | Пример настройки HTTPS-прокси для сервера и сайта                  |
 | `packages/shared` | Общие типы: формат спрайтов, протокол синхронизации                |
 | `tools/sprites`   | Нарезка роликов в спрайт-листы (Python)                            |
 | `assets/source`   | Исходные ролики Хэппи (Git LFS)                                    |
@@ -53,6 +55,18 @@ cd apps/server && node --env-file=.env --import tsx src/index.ts
 
 Чтобы приложение ходило на сервер, адрес задаётся при сборке (`VITE_SERVER_URL`) или вручную
 в настройках приложения.
+
+## Сайт
+
+`apps/site`: главная страница с живым Хэппи, ссылками на скачивание и заявкой на доступ.
+Спрайты кота берутся из приложения (`apps/desktop/public/cat`); пока их нет, показывается картинка.
+
+```sh
+pnpm --filter @happymeow/site dev     # http://localhost:4321, /api уходит на localhost:8080
+pnpm --filter @happymeow/site build   # готовый сайт в apps/site/dist
+```
+
+Пример настройки Caddy для сайта и сервера на одном домене: `deploy/Caddyfile`.
 
 ## Проверки
 

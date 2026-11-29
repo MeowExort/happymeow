@@ -1,0 +1,18 @@
+# Пример для Caddy на VPS: сайт и сервер на одном домене, HTTPS выпускается сам.
+# Сайт собирается командой `pnpm --filter @happymeow/site build` и кладётся в /srv/happymeow.
+happymeow.ru {
+	encode zstd gzip
+
+	# API, синхронизация (WebSocket) и админка — на сервер Хэппи.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle /admin* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	handle {
+		root * /srv/happymeow
+		file_server
+	}
+}
