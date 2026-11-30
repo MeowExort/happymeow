@@ -1,12 +1,12 @@
 name: Спрайты
 
 # Пересобирает спрайт-листы кота из роликов и коммитит результат в ту же ветку.
-# Запуск вручную: Actions → Спрайты → Run workflow.
+# Сама нарезка идёт около часа, поэтому автоматически запускаем её только при смене
+# списка роликов (clips.json). После правок sprites.py — вручную: Actions → Спрайты → Run workflow.
 on:
   push:
     paths:
-      - 'tools/sprites/**'
-      - '.github/workflows/sprites.yml'
+      - 'tools/sprites/clips.json'
   workflow_dispatch:
 
 permissions:

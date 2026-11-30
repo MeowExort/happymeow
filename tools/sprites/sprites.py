@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import shutil
@@ -50,9 +51,9 @@ WORK_SIZE = 768
 ALPHA_THRESHOLD = 40
 # Запас вокруг кота в кадре, доля от размера.
 PADDING = 0.04
-# Если кот в ролике отличается по размеру меньше чем на столько, не трогаем.
-SCALE_TOLERANCE = 0.06
 WEBP_QUALITY = 88
+# Модель для удаления фона: лучше всего держит рисованных персонажей.
+MODEL = "isnet-anime"
 
 
 @dataclass
@@ -63,10 +64,11 @@ class Clip:
     start_pose: str
     url: str
     frames: list[Image.Image] = field(default_factory=list)
-    scale: float = 1.0
-    # Точка опоры в координатах рабочего кадра: центр по горизонтали, пол по вертикали.
+    # Для каждого кадра: во сколько раз увеличить и где у кота пол (в пикселях рабочего кадра).
+    scales: list[float] = field(default_factory=list)
+    floors: list[float] = field(default_factory=list)
+    # Центр кадра по горизонтали: камера смотрит на кота, поэтому центр берём по кадру.
     anchor_x: float = 0.0
-    anchor_y: float = 0.0
 
     @property
     def source(self) -> Path:
@@ -119,14 +121,37 @@ def extract_frames(clip: Clip, fps: int) -> list[Path]:
     return sorted(out.glob("*.png"))
 
 
-def remove_background(paths: list[Path], session) -> list[Image.Image]:
+def source_stamp(clip: Clip) -> str:
+    """Отпечаток ролика и настроек: если он не изменился, вырезанные кадры берём из кэша."""
+    h = hashlib.sha256()
+    with clip.source.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    h.update(f"{WORK_SIZE}:{MODEL}".encode())
+    return h.hexdigest()
+
+
+def remove_background(clip: Clip, paths: list[Path], session) -> list[Image.Image]:
+    """Убирает фон. Результат кэшируется в .work/cut: удаление фона — самый долгий шаг."""
     from rembg import remove
 
+    cache = WORK_DIR / "cut" / clip.style / clip.name
+    stamp_file = cache / "stamp.txt"
+    stamp = source_stamp(clip)
+    if stamp_file.exists() and stamp_file.read_text() == stamp:
+        cached = sorted(cache.glob("*.png"))
+        if len(cached) == len(paths):
+            return [Image.open(p).convert("RGBA") for p in cached]
+    if cache.exists():
+        shutil.rmtree(cache)
+    cache.mkdir(parents=True)
     result = []
-    for p in paths:
+    for i, p in enumerate(paths):
         img = Image.open(p).convert("RGB")
-        cut = remove(img, session=session, post_process_mask=True)
-        result.append(clean_alpha(cut))
+        cut = clean_alpha(remove(img, session=session, post_process_mask=True))
+        cut.save(cache / f"{i:03d}.png")
+        result.append(cut)
+    stamp_file.write_text(stamp)
     return result
 
 
@@ -151,63 +176,106 @@ def bbox(img: Image.Image) -> tuple[int, int, int, int] | None:
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def measure(clips: list[Clip]) -> None:
-    """Считает масштаб и точку опоры для каждого ролика одного стиля."""
-    sit_heights: dict[str, float] = {}
-    for clip in clips:
-        boxes = [b for b in (bbox(f) for f in clip.frames) if b]
-        if not boxes:
-            raise RuntimeError(f"{clip.style}/{clip.name}: кот не найден ни в одном кадре")
-        # Пол — самая нижняя точка кота за весь ролик (во время прыжка он выше).
-        clip.anchor_y = float(max(b[3] for b in boxes))
-        # Камера неподвижна и кот стоит по центру, поэтому центр берём по кадру,
-        # а не по коту: иначе при ходьбе кот дрожал бы влево-вправо.
-        clip.anchor_x = WORK_SIZE / 2
-        if clip.start_pose == "sit":
-            first = boxes[0]
-            sit_heights[clip.name] = float(first[3] - first[1])
+# Поза, в которой кот заканчивает каждый ролик (начальная записана в clips.json).
+END_POSE: dict[str, str | None] = {
+    "idle": "sit",
+    "groom": "sit",
+    # Потягивание заканчивается в позе «кланяется», дальше оно играется задом наперёд.
+    "stretch": None,
+    "jump": "sit",
+    "get_up": "walk",
+    "lie_down": "loaf",
+    "fall_asleep": "sleep",
+    "sleep": "sleep",
+    "wake_up": "sit",
+    "walk": "walk",
+    "zoomies": "run",
+}
+# Каким должен быть кот в каждой позе: корень из площади силуэта относительно сидящего.
+# Ролики сгенерированы с разным приближением, поэтому размер задаём сами, а не берём из ролика.
+POSE_SIZE = {"sit": 1.0, "loaf": 0.89, "sleep": 0.9, "walk": 0.92, "run": 0.85}
+# Сколько кадров с начала и с конца ролика усредняем при замере.
+EDGE_FRAMES = 3
 
-    if not sit_heights:
-        return
-    reference = statistics.median(sit_heights.values())
+
+def silhouette_size(img: Image.Image) -> float:
+    """Корень из площади кота: почти не зависит от того, как он повернулся."""
+    return math.sqrt(int((np.array(img.getchannel("A")) > 128).sum()))
+
+
+def measure(clips: list[Clip]) -> None:
+    """Считает для каждого кадра масштаб и пол так, чтобы кот был одного размера везде.
+
+    В начале и в конце ролика кот приводится к размеру своей позы, а между ними масштаб
+    меняется плавно: так убирается и разный размер роликов, и «наезд камеры» внутри ролика.
+    """
+    edges: dict[str, tuple[float, float, float, float]] = {}
+    sit_sizes: list[float] = []
     for clip in clips:
-        h = sit_heights.get(clip.name)
-        if h is None:
-            continue
-        ratio = reference / h
-        if abs(ratio - 1.0) > SCALE_TOLERANCE:
-            clip.scale = ratio
-            log(f"  {clip.style}/{clip.name}: кот другого размера, масштаб ×{ratio:.2f}")
+        boxes = [bbox(f) for f in clip.frames]
+        if not any(boxes):
+            raise RuntimeError(f"{clip.style}/{clip.name}: кот не найден ни в одном кадре")
+        sizes = [silhouette_size(f) for f in clip.frames]
+        bottoms = [b[3] if b else math.nan for b in boxes]
+        head, tail = slice(0, EDGE_FRAMES), slice(-EDGE_FRAMES, None)
+        size0, size1 = statistics.median(sizes[head]), statistics.median(sizes[tail])
+        floor0 = float(np.nanmedian(bottoms[head]))
+        floor1 = float(np.nanmedian(bottoms[tail]))
+        edges[clip.name] = (size0, size1, floor0, floor1)
+        if clip.start_pose == "sit":
+            sit_sizes.append(size0)
+        if END_POSE.get(clip.name) == "sit":
+            sit_sizes.append(size1)
+    if not sit_sizes:
+        raise RuntimeError("нет ни одного ролика с сидящим котом: не с чем сравнивать размер")
+    sit = statistics.median(sit_sizes)
+
+    for clip in clips:
+        size0, size1, floor0, floor1 = edges[clip.name]
+        end_pose = END_POSE.get(clip.name, clip.start_pose)
+        s0 = sit * POSE_SIZE[clip.start_pose] / size0
+        # Если конечная поза особая, размер не с чем сравнить: держим масштаб начала.
+        s1 = sit * POSE_SIZE[end_pose] / size1 if end_pose else s0
+        if clip.loop:
+            # Зацикленный ролик должен стыковаться сам с собой.
+            s0 = s1 = (s0 + s1) / 2
+        n = len(clip.frames)
+        ts = [i / (n - 1) if n > 1 else 0.0 for i in range(n)]
+        clip.scales = [s0 + (s1 - s0) * t for t in ts]
+        clip.floors = [floor0 + (floor1 - floor0) * t for t in ts]
+        clip.anchor_x = WORK_SIZE / 2
+        log(f"  {clip.style}/{clip.name}: масштаб ×{s0:.2f} → ×{s1:.2f}")
 
 
 def cell_extents(clips: list[Clip]) -> tuple[float, float, float]:
     """Половина ширины, высота над полом и запас под полом общего кадра стиля."""
     half_w = up = down = 0.0
     for clip in clips:
-        for f in clip.frames:
+        for i, f in enumerate(clip.frames):
             b = bbox(f)
             if not b:
                 continue
             x0, y0, x1, y1 = b
-            s = clip.scale
+            s, floor = clip.scales[i], clip.floors[i]
             half_w = max(half_w, abs(x0 - clip.anchor_x) * s, abs(x1 - clip.anchor_x) * s)
-            up = max(up, (clip.anchor_y - y0) * s)
-            down = max(down, (y1 - clip.anchor_y) * s)
+            up = max(up, (floor - y0) * s)
+            down = max(down, (y1 - floor) * s)
     pad = max(half_w * 2, up + down) * PADDING
     return half_w + pad, up + pad, down + pad
 
 
-def render_cell(clip: Clip, frame: Image.Image, extents, cell_w: int, cell_h: int) -> Image.Image:
+def render_cell(clip: Clip, i: int, extents, cell_w: int, cell_h: int) -> Image.Image:
+    frame = clip.frames[i]
     half_w, up, down = extents
     k = cell_h / (up + down)
-    s = clip.scale * k
+    s = clip.scales[i] * k
     scaled = frame.resize(
         (max(1, round(frame.width * s)), max(1, round(frame.height * s))), Image.LANCZOS
     )
     cell = Image.new("RGBA", (cell_w, cell_h), (0, 0, 0, 0))
-    # Точка опоры ролика должна попасть в точку опоры кадра.
+    # Точка опоры кадра ролика (центр, пол) должна попасть в точку опоры ячейки.
     ox = round(half_w * k - clip.anchor_x * s)
-    oy = round(up * k - clip.anchor_y * s)
+    oy = round(up * k - clip.floors[i] * s)
     cell.alpha_composite(scaled, (max(ox, 0), max(oy, 0)), (max(-ox, 0), max(-oy, 0)))
     return cell
 
@@ -229,9 +297,9 @@ def write_sheets(style: str, clips: list[Clip], fps: int) -> None:
             rows = math.ceil(n / cols)
             sheet = Image.new("RGBA", (cols * cell_w, rows * cell_h), (0, 0, 0, 0))
             frames = []
-            for i, f in enumerate(clip.frames):
+            for i in range(n):
                 x, y = (i % cols) * cell_w, (i // cols) * cell_h
-                sheet.alpha_composite(render_cell(clip, f, extents, cell_w, cell_h), (x, y))
+                sheet.alpha_composite(render_cell(clip, i, extents, cell_w, cell_h), (x, y))
                 frames.append({"x": x, "y": y})
             image_name = f"{clip.name}.webp"
             sheet.save(out / image_name, "WEBP", quality=WEBP_QUALITY, method=6)
@@ -329,14 +397,14 @@ def main() -> int:
 
     from rembg import new_session
 
-    session = new_session("isnet-anime")
+    session = new_session(MODEL)
     styles = sorted({c.style for c in clips})
     for style in styles:
         group = [c for c in clips if c.style == style]
         log(f"Стиль {style}: вынимаю кадры и убираю фон…")
         for clip in group:
             paths = extract_frames(clip, fps)
-            clip.frames = remove_background(paths, session)
+            clip.frames = remove_background(clip, paths, session)
             log(f"  {clip.name}: {len(clip.frames)} кадров")
         measure(group)
         write_sheets(style, group, fps)

@@ -11,3 +11,4 @@ tools/sprites/.work/
 tools/sprites/__pycache__/
 .venv/
 apps/desktop/src-tauri/gen/
+__pycache__/
