@@ -12,6 +12,7 @@ import { Cat, type Bounds } from './cat/cat';
 import { createEffects, drawCat, type DrawResult } from './cat/renderer';
 import { loadSprites, pickSize } from './cat/sprites';
 import { ledgesFrom, type WindowBox } from './cat/world';
+import { SourceWatcher, type Source } from './watch/source';
 import { Debounce, findVideo, seatFor, type MediaState } from './watch/video';
 import { Voice } from './sound/meow';
 import { loadSettings, onSettingsChange, updateSettings } from './settings/store';
@@ -104,7 +105,7 @@ function toScreen(b: WindowBox): WindowBox {
   const s = screen;
   if (!s) return b;
   return {
-    id: b.id,
+    ...b,
     x: (b.x - s.x) / s.scale,
     y: (b.y - s.y) / s.scale,
     width: b.width / s.scale,
@@ -115,7 +116,9 @@ function toScreen(b: WindowBox): WindowBox {
 function updateLedges(): void {
   if (inTauri) {
     const fresh = carrierBox && performance.now() - carrierBox.at < 150 ? carrierBox.box : null;
-    windowBoxes = rawBoxes.map((b) => toScreen(fresh?.id === b.id ? fresh : b));
+    windowBoxes = rawBoxes.map((b) =>
+      toScreen(fresh?.id === b.id ? { ...b, x: fresh.x, y: fresh.y } : b),
+    );
   }
   setLedges(inTauri);
 }
@@ -236,21 +239,56 @@ const singer = new Singer(voice, {
   },
 });
 
-singer.canSing = () => !cat.watching;
+/** Что сейчас звучит; null — система не сообщает (macOS, Linux). */
+let source: Source | null = null;
+let sounding: string[] | null = null;
+const sourceWatcher = new SourceWatcher();
+/** Под видео, мессенджеры и неизвестное не поём и не киваем. */
+const musicOnly = () => !source || source.kind === 'music';
+singer.canSing = () => !cat.watching && musicOnly();
 let lastStartle = 0;
 
 // ---- Смотрим видео вместе ----
 let media: MediaState = { playing: false, kind: null, app: '' };
 const videoDebounce = new Debounce();
 window.setInterval(() => {
-  const place =
-    settings.watchVideo && !settings.hidden && cat.mode !== 'away'
-      ? findVideo(media, windowBoxes, cat.bounds)
-      : null;
-  const on = videoDebounce.update(!!place, performance.now());
-  if (on && place) cat.watchVideo(seatFor(place, cat.bounds, cat.halfWidth()));
+  source = sourceWatcher.update(sounding, rawBoxes, media, performance.now());
+  const able = settings.watchVideo && !settings.hidden && cat.mode !== 'away';
+  const video = source?.kind === 'video' ? source : null;
+  // Кто звучит, известно не везде: там решаем по-старому, по окнам на этом экране.
+  const place = able && !source ? findVideo(media, windowBoxes, cat.bounds) : null;
+  const on = videoDebounce.update(able && (!!video || !!place), performance.now());
+  if (on && video) void goWatch(video);
+  else if (on && place) cat.watchVideo(seatFor(place, cat.bounds, cat.halfWidth()));
   else if (!on && cat.watching) cat.watchVideo(null);
 }, 1000);
+
+/** Сесть у окна с видео; если оно на другом мониторе, сначала перейти туда. */
+async function goWatch(video: Extract<Source, { kind: 'video' }>): Promise<void> {
+  if (movingMonitor || cat.mode !== 'normal') return;
+  const b = video.box;
+  const s = screen;
+  const point = [b.x + b.width / 2, b.y + b.height / 2];
+  const inside = s && toScreen(b).x + toScreen(b).width / 2;
+  if (s && inside !== null && (inside < 0 || inside >= s.width)) {
+    movingMonitor = true;
+    try {
+      const info = await invoke<OverlayInfo | null>('move_overlay', { target: 'point', point });
+      if (info) {
+        applyInfo(info);
+        cat.arrive(null, inside < 0 ? 'right' : 'left');
+      }
+    } catch {
+      return;
+    } finally {
+      movingMonitor = false;
+    }
+  }
+  const place = video.fullscreen
+    ? { kind: 'screen' as const }
+    : { kind: 'window' as const, box: toScreen(b) };
+  cat.watchVideo(seatFor(place, cat.bounds, cat.halfWidth()));
+}
 
 // ---- Мышь ----
 let lastDraw: DrawResult | null = null;
@@ -493,6 +531,12 @@ if (inTauri) {
   await listen<MediaState>('media', (e) => {
     media = e.payload;
   });
+  await listen<string[]>('sounds', (e) => {
+    sounding = e.payload;
+  });
+  // События приходят только при смене: что было до запуска окна, спрашиваем сами.
+  media = await invoke<MediaState>('media_state').catch(() => media);
+  sounding = await invoke<string[] | null>('sounding_apps').catch(() => null);
   await listen<{ originX: number; originY: number; boxes: WindowBox[] }>('windows', (e) => {
     const { originX, originY, boxes } = e.payload;
     // Система могла поставить окно чуть не в угол экрана (панели). Большая разница — значит,
@@ -531,7 +575,7 @@ function frame(now: number): void {
   followCarrier();
   sendCarrier();
   cat.update(now, dt);
-  fx.beat = singer.beat(now)?.position ?? null;
+  fx.beat = singer.mayNod() ? (singer.beat(now)?.position ?? null) : null;
   reactToCursor(now);
   g.clearRect(0, 0, window.innerWidth, window.innerHeight);
   lastDraw = drawCat(g, cat, now, fx, dt);

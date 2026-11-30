@@ -6,6 +6,8 @@ import type { Tempo } from './analysis';
 
 /** Сколько согласных оценок подряд нужно, чтобы поверить в новую долю или темп. */
 const AGREE = 4;
+/** Чтобы перейти на другую долю, нужно больше: полтакта раньше или позже слышно сразу. */
+const AGREE_PHASE = 8;
 /** Ошибка фазы (в долях такта), которую исправляем сразу, без подтверждения. */
 const NEAR = 0.12;
 /** Столько живём без уверенной оценки, мс. */
@@ -65,7 +67,7 @@ export class BeatClock {
     const prev = this.far[this.far.length - 1];
     if (prev !== undefined && Math.abs(prev - error) > 0.12) this.far = [];
     this.far.push(error);
-    if (this.far.length >= AGREE) {
+    if (this.far.length >= AGREE_PHASE) {
       this.slew = error;
       this.far = [];
     }

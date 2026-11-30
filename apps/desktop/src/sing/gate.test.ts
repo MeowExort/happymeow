@@ -89,16 +89,13 @@ function join(...parts: Float32Array[]): Float32Array {
 const quiet = (s: number) => new Float32Array(Math.round(s * RATE));
 
 describe('когда кот поёт', () => {
-  it('под музыку: начинает после 5 секунд, короткими слогами с паузами', () => {
+  it('под музыку: начинает после 5 секунд, слогами с паузами', () => {
     const s = sing(song(60));
     expect(s.length).toBeGreaterThan(15);
     expect(s[0]!.at).toBeGreaterThan(5000);
     const total = s.reduce((sum, x) => sum + x.length, 0);
     expect(total / 60000).toBeLessThan(1 / 3);
-    for (const x of s) {
-      expect(x.length).toBeGreaterThanOrEqual(SYLLABLE_MS[0]);
-      expect(x.length).toBeLessThanOrEqual(SYLLABLE_MS[1]);
-    }
+    expect(s.every((x) => x.length === SYLLABLE_MS)).toBe(true);
     const gaps = s.slice(1).map((x, i) => x.at - s[i]!.at);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(500);
     expect(Math.max(...gaps)).toBeGreaterThan(1500);

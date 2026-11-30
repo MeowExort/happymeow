@@ -229,6 +229,20 @@ function middlePitch(buffer: AudioBuffer, listed: number): number {
   return heard && Math.abs(heard / listed - 1) < 0.15 ? heard : listed;
 }
 
+/** Через сколько секунд запись доходит до 70% своей наибольшей громкости: там мы слышим долю. */
+export function riseTime(data: Float32Array, rate: number): number {
+  const step = Math.round(rate * 0.01);
+  const env: number[] = [];
+  for (let i = 0; i + step <= data.length; i += step) {
+    let e = 0;
+    for (let k = 0; k < step; k++) e += data[i + k]! * data[i + k]!;
+    env.push(Math.sqrt(e / step));
+  }
+  const peak = Math.max(0, ...env);
+  const at = env.findIndex((e) => e >= peak * 0.7);
+  return Math.max(0, at) * 0.01;
+}
+
 /** Один общий звуковой движок на окно. Браузер разрешает звук только после первого действия. */
 export class Voice {
   private ctx: AudioContext | null = null;
@@ -237,6 +251,8 @@ export class Voice {
   volume = 0.6;
   private samples: MeowSample[] = [];
   private buffers: AudioBuffer[] = [];
+  /** Через сколько секунд запись звучит громче всего. */
+  private rises: number[] = [];
   private loading: Promise<void> | null = null;
 
   /** `base` — папка с meows.json и записями. */
@@ -263,6 +279,7 @@ export class Voice {
         if (!d) continue;
         this.samples.push({ ...d.s, pitch: middlePitch(d.buffer, d.s.pitch) });
         this.buffers.push(d.buffer);
+        this.rises.push(riseTime(d.buffer.getChannelData(0), d.buffer.sampleRate));
       }
     })().catch(() => {});
     return this.loading;
@@ -293,6 +310,33 @@ export class Voice {
     }
     const pitch = opts.pitch ?? 560 + Math.random() * 160;
     meow(this.context, this.output(), { ...opts, pitch });
+  }
+
+  /**
+   * Спеть короткое «мяу» целиком так, чтобы громче всего оно прозвучало через `inMs` мс.
+   * Возвращает, через сколько мс звук начнётся и сколько продлится; null — не вышло.
+   */
+  singAt(freq: number, inMs: number): { startMs: number; lengthMs: number } | null {
+    if (!this.enabled) return null;
+    const pick = pickSample(this.samples, { pitch: freq, sung: true, short: true });
+    if (!pick) return null;
+    const info = this.samples[pick.index]!;
+    const buffer = this.buffers[pick.index]!;
+    const ctx = this.context;
+    const out = this.output();
+    const latency = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+    const rise = (this.rises[pick.index]! / pick.rate) * 1000;
+    const startMs = Math.max(0, inMs - rise - latency);
+    const at = ctx.currentTime + startMs / 1000;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = pick.rate;
+    const g = ctx.createGain();
+    g.gain.value = 0.5 * (info.gain ?? 1) * 1.6;
+    source.connect(g).connect(out);
+    source.start(at);
+    source.onended = () => g.disconnect();
+    return { startMs: startMs + latency, lengthMs: (buffer.duration / pick.rate) * 1000 };
   }
 
   purr(seconds?: number): void {

@@ -292,7 +292,7 @@ pub fn start_window_watch(app: AppHandle) {
                         y: w.y * k,
                         width: w.width * k,
                         height: w.height * k,
-                        id: w.id,
+                        ..w
                     })
                     .collect(),
             };

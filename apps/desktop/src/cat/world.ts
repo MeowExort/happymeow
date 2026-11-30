@@ -10,6 +10,10 @@ export interface WindowBox {
   y: number;
   width: number;
   height: number;
+  /** Программа, заголовок и признак «на весь экран», если система их сообщает. */
+  exe?: string;
+  title?: string;
+  fullscreen?: boolean;
 }
 
 /** Горизонтальная поверхность: пол или видимый кусок верхнего края окна. */

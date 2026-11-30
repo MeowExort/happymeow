@@ -4,6 +4,7 @@ mod listen;
 mod media;
 mod monitors;
 mod overlay;
+mod sounds;
 mod tray;
 mod wins;
 
@@ -39,6 +40,8 @@ pub fn run() {
             overlay::overlay_info,
             overlay::move_overlay,
             carrier::set_carrier,
+            media::media_state,
+            sounds::sounding_apps,
             listen::start_listening,
             listen::stop_listening,
             tray::set_tray_state,
@@ -55,6 +58,10 @@ pub fn run() {
             overlay::start_cursor_watch(app.handle().clone());
             overlay::start_window_watch(app.handle().clone());
             carrier::watch(app.handle().clone());
+            let handle = app.handle().clone();
+            sounds::watch(move |apps| {
+                let _ = handle.emit_to(CAT_WINDOW, "sounds", apps);
+            });
             let handle = app.handle().clone();
             media::watch(move |state| {
                 let _ = handle.emit_to(CAT_WINDOW, "media", state);

@@ -74,8 +74,8 @@ export class MusicGate {
 const MIN_GAP_MS = 500;
 /** В фразе от 4 до 8 слогов, потом пауза такт или два (по 4 доли). */
 const PHRASE: [number, number] = [4, 8];
-/** Длина слога, мс. */
-export const SYLLABLE_MS: [number, number] = [200, 350];
+/** Самое длинное короткое «мяу» (запись 0,3 с, замедленная до 0,73), мс. */
+export const SYLLABLE_MS = 420;
 /** Какую долю времени кот может петь: не больше трети. */
 const MAX_SHARE = 1 / 3;
 
@@ -105,8 +105,7 @@ export class Phrases {
     this.slot = slot;
     if (now < this.restUntil || now - this.lastAt < MIN_GAP_MS) return null;
     if (this.sungMs === 0) this.phraseStart = now;
-    const span = SYLLABLE_MS[1] - SYLLABLE_MS[0];
-    const length = SYLLABLE_MS[0] + Math.round(this.random() * span);
+    const length = SYLLABLE_MS;
     this.lastAt = now;
     this.sungMs += length;
     if (--this.left <= 0) {

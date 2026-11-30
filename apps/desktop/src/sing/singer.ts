@@ -1,6 +1,6 @@
 /**
- * Подпевание: слушаем музыку, находим ведущую ноту и коротко мяукаем её в кошачьей октаве
- * на доли, фразами с паузами. Заодно держим ровные часы доли, по ним кот кивает.
+ * Подпевание: слушаем музыку, узнаём звучащий аккорд и мяукаем его ноты в кошачьей октаве
+ * точно на доли, фразами с паузами. Заодно держим ровные часы доли, по ним кот кивает.
  *
  * Источники:
  *  - системный звук: то, что играет компьютер (музыка, видео). Его снимает приложение
@@ -13,13 +13,16 @@ import type { Tempo } from './analysis';
 import { BeatClock, type BeatState } from './beat';
 import { MusicGate, Phrases, SYLLABLE_MS } from './gate';
 import { PcmAnalyser, type HeardOnset } from './listener';
-import { catFreq, type MelodyEvent } from './melody';
+import { pickTone } from './harmony';
+import { catFreq } from './melody';
 
 export type SingSource = 'system' | 'demo';
 
 /** Где окно кота оставляет окну настроек причину, по которой не вышло подпевать. */
 export const SING_ERROR_KEY = 'happymeow.singError';
 
+/** На сколько вперёд планируем слог, мс: подъём громкости в записи до 0,2 с. */
+const LOOK_AHEAD = 320;
 /** После такой паузы октаву выбираем заново, мс. */
 const PHRASE_GAP = 3000;
 
@@ -81,10 +84,11 @@ export class Singer {
   private lastTempo: Tempo | null = null;
   private gate = new MusicGate();
   private phrases = new Phrases();
-  /** Нота, которая сейчас звучит в музыке (класс 0..11), и её сила. */
-  private heard: { pitchClass: number; strength: number } | null = null;
+  /** Что кот спел недавно (классы нот). */
+  private sung: number[] = [];
   private singing = false;
   private singingUntil = -Infinity;
+  private noteTimers: number[] = [];
   private lastNoteAt = -Infinity;
   private freq: number | null = null;
   private lastLevelReport = 0;
@@ -137,7 +141,7 @@ export class Singer {
       if (midi > 0) {
         const t = ctx.currentTime + delay;
         pluck(ctx, bus, 440 * Math.pow(2, (midi - 69) / 12), t, length * 0.9);
-        at(delay, () => this.syllable(midi % 12, 0.7, SYLLABLE_MS[1]));
+        at(Math.max(0, delay - LOOK_AHEAD / 1000), () => this.syllable(midi % 12, 0.7, LOOK_AHEAD));
       }
       delay += length;
     }
@@ -148,10 +152,7 @@ export class Singer {
   /** Слушать звук компьютера. Звуковой движок браузера здесь не нужен. */
   private async start(): Promise<void> {
     this.source = 'system';
-    const pcm = new PcmAnalyser(
-      (onset) => this.heardOnset(onset),
-      (event) => this.heardMelody(event),
-    );
+    const pcm = new PcmAnalyser((onset) => this.heardOnset(onset));
     this.pcm = pcm;
     this.clock.reset();
     this.forget();
@@ -189,23 +190,28 @@ export class Singer {
     if (!this.canSing() && onset.strength > 0.9) this.events.onStartle?.();
   }
 
-  private heardMelody(event: MelodyEvent): void {
-    this.heard =
-      event.kind === 'note' ? { pitchClass: event.pitchClass, strength: event.strength } : null;
-  }
-
-  /** Спеть один короткий слог. */
-  private syllable(pitchClass: number, strength: number, lengthMs: number): void {
+  /** Спеть один слог так, чтобы он прозвучал через `inMs` мс. */
+  private syllable(pitchClass: number, strength: number, inMs: number): void {
     const now = performance.now();
     if (now - this.lastNoteAt > PHRASE_GAP) this.freq = null;
     this.freq = catFreq(pitchClass, this.freq);
     this.lastNoteAt = now;
-    this.voice.meow({ pitch: this.freq, duration: lengthMs / 1000, sung: true, short: true });
-    this.singingUntil = now + lengthMs;
-    this.setSinging(true);
-    this.events.onNote(strength, this.freq);
-    // Себя слышно в захвате: пока поём, не слушаем.
-    if (this.source === 'system' && this.hearsSelf) this.pcm?.mute(now + lengthMs + 120);
+    const freq = this.freq;
+    const played = this.voice.singAt(freq, inMs);
+    const start = played?.startMs ?? inMs;
+    const length = played?.lengthMs ?? SYLLABLE_MS;
+    this.noteTimers.push(
+      window.setTimeout(() => {
+        this.singingUntil = performance.now() + length;
+        this.setSinging(true);
+        this.events.onNote(strength, freq);
+        // Себя слышно в захвате: пока поём, не слушаем.
+        if (this.source === 'system' && this.hearsSelf) {
+          this.pcm?.mute(performance.now() + length + 120);
+        }
+      }, start),
+    );
+    if (this.noteTimers.length > 16) this.noteTimers.shift();
   }
 
   /** Музыка кончилась: забыть ритм, ноту и фразу. */
@@ -213,7 +219,7 @@ export class Singer {
     this.gate.reset();
     this.clock.reset();
     this.phrases.reset();
-    this.heard = null;
+    this.sung = [];
     this.lastTempo = null;
   }
 
@@ -262,19 +268,31 @@ export class Singer {
     this.maybeSing(now);
   }
 
+  /** Кивать ли: в системном звуке только под музыку, под демо — всегда. */
+  mayNod(): boolean {
+    return this.source === 'demo' || this.canSing();
+  }
+
   private maybeSing(now: number): void {
     const beat = this.clock.state(now);
-    if (!beat || !this.heard || !this.gate.isMusic(now)) return;
-    if (!this.canSing()) return;
-    const length = this.phrases.next(beat.position, beat.periodMs, now);
-    if (length !== null) this.syllable(this.heard.pitchClass, this.heard.strength, length);
+    const chord = this.pcm?.chords.current();
+    if (!beat || !chord || !this.gate.isMusic(now) || !this.canSing()) return;
+    // Смотрим вперёд: слог надо начать раньше доли, чтобы он прозвучал на неё.
+    const ahead = beat.position + LOOK_AHEAD / beat.periodMs;
+    if (this.phrases.next(ahead, beat.periodMs, now) === null) return;
+    const slot = Math.floor(ahead * 2) / 2;
+    const pcm = this.pcm!;
+    const tone = pickTone(chord, (pc) => pcm.chords.weight(pc) ** 2, this.sung);
+    this.sung = [...this.sung.slice(-3), tone];
+    this.syllable(tone, 0.6, (slot - beat.position) * beat.periodMs);
   }
 
   stop(): void {
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
-    for (const t of this.demoTimers) window.clearTimeout(t);
+    for (const t of [...this.demoTimers, ...this.noteTimers]) window.clearTimeout(t);
     this.demoTimers = [];
+    this.noteTimers = [];
     this.setSinging(false);
     this.demoBus?.disconnect();
     this.demoBus = null;

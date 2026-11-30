@@ -4,6 +4,7 @@
  * Чистая логика без Web Audio и Tauri, её проверяют тесты.
  */
 import { fft } from './analysis';
+import { ChordTracker } from './harmony';
 
 /** Частота, до которой прореживаем звук: мелодия и её обертоны живут ниже 5 кГц. */
 const TARGET_RATE = 12000;
@@ -28,6 +29,8 @@ const SILENCE = 0.004;
 export type MelodyEvent = { kind: 'note'; pitchClass: number; strength: number } | { kind: 'end' };
 
 export class MelodyTracker {
+  /** Аккорд, который звучит сейчас. */
+  readonly chords = new ChordTracker();
   private rate = 0;
   private factor = 1;
   private taps = new Float32Array(0);
@@ -91,6 +94,7 @@ export class MelodyTracker {
 
   private frame(x: Float32Array): MelodyEvent | null {
     const sal = this.salience(x);
+    this.chords.push(sal);
     let best = 0;
     if (sal) for (let i = 1; i < 12; i++) if (sal[i]! > sal[best]!) best = i;
     const mean = sal ? sal.reduce((s, v) => s + v, 0) / 12 : 0;

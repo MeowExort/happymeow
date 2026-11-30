@@ -16,6 +16,11 @@ pub struct WinRect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Программа (имя файла строчными буквами) и заголовок, если система их сообщает.
+    pub exe: String,
+    pub title: String,
+    /// Занимает монитор целиком, без рамки (видео или игра на весь экран).
+    pub fullscreen: bool,
 }
 
 /// Окна меньше этого (в пикселях) не интересны: кот на них не поместится.
@@ -26,23 +31,32 @@ fn keep(r: &WinRect) -> bool {
 }
 
 #[cfg(windows)]
-pub use platform::rect_of;
+pub use platform::{exe_of, rect_of};
 pub use platform::{list, UNITS_ARE_POINTS};
 
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{keep, WinRect};
+    use std::collections::HashMap;
     use std::mem::size_of;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
     use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
         DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
     };
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
-        GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindowVisible, GWL_EXSTYLE,
+        GWL_STYLE, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
     pub const UNITS_ARE_POINTS: bool = false;
@@ -93,9 +107,12 @@ mod platform {
         if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
             return 1;
         }
-        let Some(rect) = rect_of(hwnd) else {
+        let Some(mut rect) = rect_of(hwnd) else {
             return 1;
         };
+        rect.exe = exe_of(pid).unwrap_or_default();
+        rect.title = title_of(hwnd);
+        rect.fullscreen = is_fullscreen(hwnd, &rect);
         if keep(&rect) {
             ctx.out.push(rect);
         }
@@ -120,7 +137,65 @@ mod platform {
             y: r.top as f64,
             width: (r.right - r.left) as f64,
             height: (r.bottom - r.top) as f64,
+            exe: String::new(),
+            title: String::new(),
+            fullscreen: false,
         })
+    }
+
+    /// Имя файла программы строчными буквами. Запоминаем, чтобы не спрашивать систему каждый раз.
+    pub fn exe_of(pid: u32) -> Option<String> {
+        static CACHE: Mutex<Option<HashMap<u32, (Instant, String)>>> = Mutex::new(None);
+        let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = guard.get_or_insert_with(HashMap::new);
+        if let Some((at, name)) = cache.get(&pid) {
+            if at.elapsed() < Duration::from_secs(30) {
+                return Some(name.clone());
+            }
+        }
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(process);
+            ok
+        };
+        if !ok {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        let name = path.rsplit('\\').next().unwrap_or(&path).to_lowercase();
+        cache.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(60));
+        cache.insert(pid, (Instant::now(), name.clone()));
+        Some(name)
+    }
+
+    unsafe fn title_of(hwnd: HWND) -> String {
+        let mut buf = [0u16; 256];
+        // InternalGetWindowText не ждёт ответа чужого окна, поэтому не зависнет вместе с ним.
+        let n = InternalGetWindowText(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
+    unsafe fn is_fullscreen(hwnd: HWND, r: &WinRect) -> bool {
+        if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION {
+            return false;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return false;
+        }
+        let m = info.rcMonitor;
+        r.x <= m.left as f64
+            && r.y <= m.top as f64
+            && r.x + r.width >= m.right as f64
+            && r.y + r.height >= m.bottom as f64
     }
 
     pub fn list() -> Vec<WinRect> {
@@ -194,6 +269,9 @@ mod platform {
                 y: rect.origin.y,
                 width: rect.size.width,
                 height: rect.size.height,
+                exe: String::new(),
+                title: String::new(),
+                fullscreen: false,
             };
             if keep(&r) {
                 out.push(r);
@@ -320,6 +398,9 @@ mod platform {
                     y: gy as f64 - top,
                     width: attrs.width as c_uint as f64 + left + right,
                     height: attrs.height as c_uint as f64 + top + bottom,
+                    exe: String::new(),
+                    title: String::new(),
+                    fullscreen: false,
                 };
                 if keep(&r) {
                     out.push(r);

@@ -5,6 +5,7 @@
 //! На macOS и Linux пока ничего не сообщаем: там кот смотрит видео, только когда
 //! на весь экран открыто окно и идёт звук (это решает окно кота).
 
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
@@ -21,6 +22,17 @@ pub struct MediaState {
     pub app: String,
 }
 
+/// Последнее известное состояние: окно кота спрашивает его при запуске.
+static LAST: Mutex<Option<MediaState>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn media_state() -> MediaState {
+    LAST.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default()
+}
+
 /// Раз в секунду смотрит, что играет, и сообщает, когда это изменилось.
 pub fn watch(on_change: impl Fn(&MediaState) + Send + 'static) {
     thread::Builder::new()
@@ -31,6 +43,7 @@ pub fn watch(on_change: impl Fn(&MediaState) + Send + 'static) {
             loop {
                 let now = source.current();
                 if now != last {
+                    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(now.clone());
                     on_change(&now);
                     last = now;
                 }

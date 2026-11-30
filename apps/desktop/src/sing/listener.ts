@@ -4,6 +4,7 @@
  * может стоять на паузе, и тогда кот ничего бы не услышал.
  */
 import { OnsetDetector, spectralFlux, spectrumDb, TempoTracker, type Tempo } from './analysis';
+import type { ChordTracker } from './harmony';
 import { MelodyTracker, type MelodyEvent } from './melody';
 
 const FRAME = 2048;
@@ -37,6 +38,11 @@ export class PcmAnalyser {
 
   private melody = new MelodyTracker();
   private deafUntil = -Infinity;
+
+  /** Аккорд, который сейчас звучит. */
+  get chords(): ChordTracker {
+    return this.melody.chords;
+  }
 
   constructor(
     private onOnset: (onset: HeardOnset) => void,
