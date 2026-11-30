@@ -1,0 +1,26 @@
+name: Мяуканья
+
+# Ищет свободные (CC0 / общественное достояние) записи мяуканья на Wikimedia Commons
+# и выкладывает их артефактом. Ничего не коммитит: лучшие выбираем вручную.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    name: Поиск и скачивание
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/meows/fetch.py out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meows
+          path: out
+          retention-days: 7
