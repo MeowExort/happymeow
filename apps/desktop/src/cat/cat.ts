@@ -4,6 +4,7 @@
  */
 import type { AnimationName, CatPose, CatSnapshot } from '@happymeow/shared';
 import { goTo, plan, toSit, wakeUp, type Rng, type Step } from './brain';
+import { BOB_BASE, bobFrame } from './groove';
 import { Player } from './player';
 import type { SpriteSet } from './sprites';
 import {
@@ -27,6 +28,10 @@ const AIR_FROM = 0.3;
 const AIR_TO = 0.62;
 /** На какую высоту кот может запрыгнуть, в высотах кота. */
 const MAX_LEAP_UP = 3;
+
+/** Сколько кот качает головой подряд и сколько потом занят своими делами, мс. */
+const GROOVE_MS = 120_000;
+const GROOVE_REST_MS = 40_000;
 
 export type Bounds = Area;
 
@@ -57,6 +62,13 @@ export class Cat {
   private leaving = false;
   /** Соседние мониторы, куда кот может уйти сам. */
   exits: ('left' | 'right')[] = [];
+  /** Играет музыка: сидя кот остаётся на месте и качает головой. */
+  music = false;
+  /** Качание сейчас: место в такте 0..2, либо ждём начала на нужном кадре (см. groove.ts). */
+  bob: number | null = null;
+  bobHold = false;
+  private grooveFrom: number | null = null;
+  private grooveRestUntil = -Infinity;
   /** На чём кот стоит сейчас и какие ещё есть полки (края окон). */
   surface: Surface;
   private ledges: Surface[] = [];
@@ -278,6 +290,41 @@ export class Cat {
     ];
   }
 
+  /** Хочет ли кот сейчас качать головой. Через пару минут делает перерыв. */
+  wantsGroove(now: number): boolean {
+    if (!this.music) {
+      this.grooveFrom = null;
+      return false;
+    }
+    if (now < this.grooveRestUntil) return false;
+    this.grooveFrom ??= now;
+    if (now - this.grooveFrom < GROOVE_MS) return true;
+    this.grooveFrom = null;
+    this.grooveRestUntil = now + GROOVE_REST_MS;
+    return false;
+  }
+
+  /** Сидит спокойно, и анимация качания есть. */
+  canGroove(): boolean {
+    return (
+      this.mode === 'normal' &&
+      this.pose === 'sit' &&
+      !this.watching &&
+      !this.flight &&
+      this.step?.anim === 'idle' &&
+      !!this.sprites?.get('bob')
+    );
+  }
+
+  /** Качание кончилось между долями: idle продолжаем с того же кадра. */
+  endGroove(now: number): void {
+    if (this.step?.anim !== 'idle') return;
+    const fps = this.sprites?.get('idle')?.meta.fps ?? 12;
+    this.player.play('idle', now - (BOB_BASE / fps) * 1000 - 1, {
+      durationMs: (BOB_BASE / fps) * 1000 + 3000,
+    });
+  }
+
   private floorWalk(): { minX: number; maxX: number } {
     const hw = this.halfWidth() * 0.6;
     return { minX: this.bounds.minX + hw, maxX: this.bounds.maxX - hw };
@@ -362,7 +409,11 @@ export class Cat {
         this.onGone?.();
         return;
       }
-      this.queue = this.watching && this.pose === 'sit' ? this.watchSteps(false) : this.think();
+      const groove = this.bob !== null || this.bobHold || this.wantsGroove(now);
+      if (this.watching && this.pose === 'sit') this.queue = this.watchSteps(false);
+      else if (groove && this.pose === 'sit')
+        this.queue = [{ anim: 'idle', durationMs: 20_000, endPose: 'sit' }];
+      else this.queue = this.think();
     }
     this.startNext(now);
   }
@@ -520,12 +571,23 @@ export class Cat {
     }
   }
 
+  /** Номер кадра idle, который показывался бы сейчас. */
+  idleFrame(now: number): number {
+    const meta = this.sprites?.get('idle')?.meta;
+    return this.player.frame(now, meta?.frames.length ?? 60, meta?.fps ?? 12).index;
+  }
+
   /** Что сейчас показывать: анимация, кадр, отражение. */
   currentFrame(now: number): { anim: AnimationName; index: number } {
     if (this.mode === 'held' || this.mode === 'falling') {
       const frames = this.sprites?.get('jump')?.meta.frames.length ?? 60;
       return { anim: 'jump', index: Math.floor(frames * HELD_FRAME) };
     }
+    const bob = this.sprites?.get('bob');
+    if (this.bob !== null && bob) {
+      return { anim: 'bob', index: bobFrame(this.bob, bob.meta.frames.length) };
+    }
+    if (this.bobHold) return { anim: 'idle', index: BOB_BASE };
     const sprite = this.sprites?.get(this.player.anim);
     const frames = sprite?.meta.frames.length ?? 60;
     const fps = sprite?.meta.fps ?? 12;

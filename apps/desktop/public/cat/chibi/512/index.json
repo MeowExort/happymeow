@@ -13,6 +13,7 @@
     "wake_up": "wake_up.json",
     "stretch": "stretch.json",
     "jump": "jump.json",
-    "get_up": "get_up.json"
+    "get_up": "get_up.json",
+    "bob": "bob.json"
   }
 }

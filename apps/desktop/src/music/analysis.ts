@@ -1,5 +1,5 @@
 /**
- * Разбор музыки для подпевания: где начинаются ноты (ритм) и какая это нота (тон).
+ * Разбор музыки: где начинаются ноты и какой у неё темп.
  * Только чистые функции над массивами чисел, без Web Audio, — их проверяют тесты.
  */
 
@@ -72,78 +72,6 @@ export class OnsetDetector {
   mute(untilMs: number): void {
     this.lastOnset = Math.max(this.lastOnset, untilMs - this.minGapMs);
   }
-}
-
-/**
- * Высота основного тона алгоритмом YIN (de Cheveigné & Kawahara, 2002).
- * Возвращает частоту в Гц или null, если тона нет (шум, тишина, аккорд без явной ноты).
- */
-export function detectPitch(
-  samples: Float32Array,
-  sampleRate: number,
-  minHz = 80,
-  maxHz = 1100,
-  threshold = 0.15,
-): number | null {
-  const n = samples.length;
-  let energy = 0;
-  for (let i = 0; i < n; i++) energy += samples[i]! * samples[i]!;
-  if (energy / n < 1e-6) return null;
-
-  const minLag = Math.max(2, Math.floor(sampleRate / maxHz));
-  const maxLag = Math.min(Math.floor(n / 2), Math.ceil(sampleRate / minHz));
-  const diff = new Float32Array(maxLag + 1);
-  for (let lag = 1; lag <= maxLag; lag++) {
-    let s = 0;
-    for (let i = 0; i < n - maxLag; i++) {
-      const d = samples[i]! - samples[i + lag]!;
-      s += d * d;
-    }
-    diff[lag] = s;
-  }
-  // Нормированная разность.
-  const cmnd = new Float32Array(maxLag + 1);
-  cmnd[0] = 1;
-  let running = 0;
-  for (let lag = 1; lag <= maxLag; lag++) {
-    running += diff[lag]!;
-    cmnd[lag] = running > 0 ? (diff[lag]! * lag) / running : 1;
-  }
-  let lag = -1;
-  for (let t = minLag; t <= maxLag; t++) {
-    if (cmnd[t]! < threshold) {
-      while (t + 1 <= maxLag && cmnd[t + 1]! < cmnd[t]!) t++;
-      lag = t;
-      break;
-    }
-  }
-  if (lag < 0) return null;
-  // Уточняем между отсчётами параболой.
-  const a = cmnd[lag - 1] ?? cmnd[lag]!;
-  const b = cmnd[lag]!;
-  const c = cmnd[lag + 1] ?? cmnd[lag]!;
-  const denom = a - 2 * b + c;
-  const shift = denom !== 0 ? (0.5 * (a - c)) / denom : 0;
-  return sampleRate / (lag + shift);
-}
-
-/**
- * Переносит ноту в диапазон кошачьего голоса (по умолчанию ля 440 — ля 880),
- * сохраняя её название: до остаётся до, только в другой октаве.
- */
-export function toCatRange(freq: number, low = 440): number {
-  if (!(freq > 0) || !Number.isFinite(freq)) return low;
-  let f = freq;
-  while (f < low) f *= 2;
-  while (f >= low * 2) f /= 2;
-  return f;
-}
-
-/** Название ноты, для отладки: 440 → «A4». */
-export function noteName(freq: number): string {
-  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const midi = Math.round(69 + 12 * Math.log2(freq / 440));
-  return `${names[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
 /** Быстрое преобразование Фурье на месте (длина — степень двойки). */

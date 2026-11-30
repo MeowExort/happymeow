@@ -39,7 +39,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let style = Submenu::with_items(app, "Стиль", true, &[&cartoon, &chibi])?;
     let sound = CheckMenuItem::with_id(app, "sound", "Звук", true, true, None::<&str>)?;
     let quiet = CheckMenuItem::with_id(app, "quiet", "Не мешать", true, false, None::<&str>)?;
-    let sing = CheckMenuItem::with_id(app, "sing", "Подпевать музыке", true, false, None::<&str>)?;
+    let sing = CheckMenuItem::with_id(app, "sing", "Качать головой под музыку", true, false, None::<&str>)?;
     let hidden = CheckMenuItem::with_id(app, "hidden", "Спрятать кота", true, false, None::<&str>)?;
     let call = MenuItem::with_id(app, "call", "Позвать Хэппи", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Настройки и аккаунт…", true, None::<&str>)?;

@@ -1,23 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { MusicGate, Phrases, SYLLABLE_MS } from './gate';
+import { MusicGate } from './gate';
 import { PcmAnalyser } from './listener';
 import { BeatClock } from './beat';
 
 const RATE = 48000;
 
-/** Прогоняет звук через разбор и певческие правила, как Singer, и считает слоги. */
-function sing(x: Float32Array, rate = RATE) {
+/** Прогоняет звук через разбор, как Ears: моменты, когда кот качал бы головой, мс. */
+function groove(x: Float32Array, rate = RATE): number[] {
   const gate = new MusicGate();
   const clock = new BeatClock();
-  const phrases = new Phrases(() => 0.5);
-  let heard = false;
   let last: unknown = null;
-  const a = new PcmAnalyser(
-    () => {},
-    (e) => (heard = e.kind === 'note'),
-  );
-  const syllables: { at: number; length: number }[] = [];
+  const a = new PcmAnalyser(() => {});
+  const out: number[] = [];
   for (let o = 0; o + 1024 <= x.length; o += 1024) {
     const now = ((o + 1024) / rate) * 1000;
     a.push(rate, x.subarray(o, o + 1024), now);
@@ -25,8 +20,6 @@ function sing(x: Float32Array, rate = RATE) {
     if (gate.silence(now)) {
       a.forget();
       clock.reset();
-      phrases.reset();
-      heard = false;
     }
     const t = a.tempo(now);
     if (t !== last) {
@@ -36,12 +29,9 @@ function sing(x: Float32Array, rate = RATE) {
         gate.tempo(t, now);
       }
     }
-    const beat = clock.state(now);
-    if (!beat || !heard || !gate.isMusic(now)) continue;
-    const length = phrases.next(beat.position, beat.periodMs, now);
-    if (length !== null) syllables.push({ at: now, length });
+    if (gate.isMusic(now) && clock.state(now)) out.push(now);
   }
-  return syllables;
+  return out;
 }
 
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
@@ -88,50 +78,33 @@ function join(...parts: Float32Array[]): Float32Array {
 }
 const quiet = (s: number) => new Float32Array(Math.round(s * RATE));
 
-describe('когда кот поёт', () => {
-  it('под музыку: начинает после 5 секунд, слогами с паузами', () => {
-    const s = sing(song(60));
-    expect(s.length).toBeGreaterThan(15);
-    expect(s[0]!.at).toBeGreaterThan(5000);
-    const total = s.reduce((sum, x) => sum + x.length, 0);
-    expect(total / 60000).toBeLessThan(1 / 3);
-    expect(s.every((x) => x.length === SYLLABLE_MS)).toBe(true);
-    const gaps = s.slice(1).map((x, i) => x.at - s[i]!.at);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(500);
-    expect(Math.max(...gaps)).toBeGreaterThan(1500);
+describe('когда кот качает головой', () => {
+  it('под музыку: начинает после 5 секунд и не бросает', () => {
+    const s = groove(song(40));
+    expect(s[0]!).toBeGreaterThan(5000);
+    expect(s[0]!).toBeLessThan(12_000);
+    expect(s[s.length - 1]!).toBeGreaterThan(39_000);
   });
 
-  it('на уведомления не поёт: ни в тишине, ни подряд, ни сразу после музыки', () => {
+  it('на уведомления не качает: ни в тишине, ни подряд, ни сразу после музыки', () => {
     const p = ping([76, 79, 84]);
     const twice = join(p, quiet(1), p, quiet(1), p, quiet(1), p, quiet(2));
-    expect(sing(join(quiet(3), twice, quiet(5)))).toEqual([]);
+    expect(groove(join(quiet(3), twice, quiet(5)))).toEqual([]);
     for (const gap of [1, 2, 3, 5, 8]) {
       const music = join(song(20), quiet(gap));
-      const before = sing(music).length;
-      expect(sing(join(music, twice)).length).toBe(before);
+      expect(groove(join(music, twice)).length).toBe(groove(music).length);
     }
   });
 
-  it('замолкает, когда музыка кончилась', () => {
-    const s = sing(join(song(20), quiet(10)));
+  it('перестаёт, когда музыка кончилась', () => {
+    const s = groove(join(song(20), quiet(10)));
     expect(s.length).toBeGreaterThan(0);
-    expect(s[s.length - 1]!.at).toBeLessThan(20_800);
-  });
-
-  it('фразы: пение не больше трети времени при любом темпе и везении', () => {
-    for (const period of [333, 500, 600, 857]) {
-      for (const luck of [0, 0.5, 0.99]) {
-        const ph = new Phrases(() => luck);
-        let sung = 0;
-        for (let t = 0; t < 120_000; t += 30) sung += ph.next(t / period, period, t) ?? 0;
-        expect(sung / 120_000).toBeLessThan(0.36);
-      }
-    }
+    expect(s[s.length - 1]!).toBeLessThan(21_000);
   });
 
   // Записи Windows есть только на Windows: на других системах проверка пропускается.
   const dir = 'C:/Windows/Media/';
-  it.skipIf(!existsSync(dir))('на звуки уведомлений Windows не поёт', () => {
+  it.skipIf(!existsSync(dir))('на звуки уведомлений Windows не качает', () => {
     for (const f of [
       'Windows Notify Messaging.wav',
       'Windows Notify Email.wav',
@@ -143,7 +116,7 @@ describe('когда кот поёт', () => {
       if (!existsSync(dir + f)) continue;
       const w = readWav(dir + f);
       const pad = new Float32Array(Math.round(1.2 * w.rate));
-      expect(sing(join(pad, w.x, pad, w.x, pad, w.x, pad, w.x, pad), w.rate), f).toEqual([]);
+      expect(groove(join(pad, w.x, pad, w.x, pad, w.x, pad, w.x, pad), w.rate), f).toEqual([]);
     }
   });
 });

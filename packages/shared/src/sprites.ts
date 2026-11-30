@@ -23,6 +23,8 @@ export const ANIMATIONS = [
   'watch_start',
   'watch',
   'watch_end',
+  // Качает головой под музыку: 40 кадров на две доли (tools/sprites/bob.py).
+  'bob',
 ] as const;
 
 export type AnimationName = (typeof ANIMATIONS)[number];

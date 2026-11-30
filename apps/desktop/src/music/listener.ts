@@ -4,8 +4,6 @@
  * может стоять на паузе, и тогда кот ничего бы не услышал.
  */
 import { OnsetDetector, spectralFlux, spectrumDb, TempoTracker, type Tempo } from './analysis';
-import type { ChordTracker } from './harmony';
-import { MelodyTracker, type MelodyEvent } from './melody';
 
 const FRAME = 2048;
 const HOP = 1024;
@@ -36,18 +34,7 @@ export class PcmAnalyser {
   /** Когда пришёл последний кусок звука. */
   heardAt = -Infinity;
 
-  private melody = new MelodyTracker();
-  private deafUntil = -Infinity;
-
-  /** Аккорд, который сейчас звучит. */
-  get chords(): ChordTracker {
-    return this.melody.chords;
-  }
-
-  constructor(
-    private onOnset: (onset: HeardOnset) => void,
-    private onMelody: (event: MelodyEvent) => void = () => {},
-  ) {}
+  constructor(private onOnset: (onset: HeardOnset) => void) {}
 
   /** Кусок от приложения: частота (u32) и отсчёты f32. */
   pushChunk(data: ArrayBuffer | number[], now = performance.now()): void {
@@ -66,9 +53,6 @@ export class PcmAnalyser {
       this.buf = new Float32Array(0);
       this.prev = null;
       this.tracker = new TempoTracker((HOP / rate) * 1000);
-    }
-    if (now >= this.deafUntil) {
-      for (const e of this.melody.push(rate, samples)) this.onMelody(e);
     }
     const ms = (n: number) => (n / this.rate) * 1000;
     // Часы звука: конец куска — «сейчас». Если сильно разошлись (была пауза), выравниваем.
@@ -111,17 +95,10 @@ export class PcmAnalyser {
     return this.tempoCache.value;
   }
 
-  /** Не слышать себя, пока кот мяукает. */
-  mute(untilMs: number): void {
-    this.detector.mute(untilMs);
-    this.deafUntil = untilMs;
-  }
-
-  /** Музыка кончилась: забыть ритм и мелодию, чтобы следующий звук не выдать за музыку. */
+  /** Музыка кончилась: забыть ритм, чтобы следующий звук не выдать за музыку. */
   forget(): void {
     this.tracker?.reset();
     this.tempoCache = { at: 0, value: null };
-    this.melody = new MelodyTracker();
     this.level = 0;
   }
 
@@ -130,7 +107,6 @@ export class PcmAnalyser {
     this.buf = new Float32Array(0);
     this.prev = null;
     this.detector = new OnsetDetector();
-    this.melody = new MelodyTracker();
     this.tracker = null;
     this.level = 0;
     this.tempoCache = { at: 0, value: null };

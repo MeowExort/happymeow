@@ -40,6 +40,6 @@ describe('часы доли', () => {
     expect(clock.state(0)).toBeNull();
     clock.update({ bpm: 100, confidence: 0.5, lastBeat: 0 }, 100);
     expect(clock.state(3000)).not.toBeNull();
-    expect(clock.state(6000)).toBeNull();
+    expect(clock.state(9000)).toBeNull();
   });
 });

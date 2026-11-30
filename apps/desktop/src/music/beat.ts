@@ -3,6 +3,7 @@
  * путает долю со слабой; часы подстраиваются к ней плавно и не верят разовым скачкам.
  */
 import type { Tempo } from './analysis';
+import { CONFIDENT } from './gate';
 
 /** Сколько согласных оценок подряд нужно, чтобы поверить в новую долю или темп. */
 const AGREE = 4;
@@ -11,7 +12,7 @@ const AGREE_PHASE = 8;
 /** Ошибка фазы (в долях такта), которую исправляем сразу, без подтверждения. */
 const NEAR = 0.12;
 /** Столько живём без уверенной оценки, мс. */
-const COAST_MS = 4000;
+const COAST_MS = 8000;
 
 export interface BeatState {
   /** Номер доли с начала и место внутри неё (0 — сама доля). */
@@ -32,7 +33,7 @@ export class BeatClock {
 
   /** Новая оценка темпа. Вызывать по разу на каждую оценку. */
   update(tempo: Tempo | null, now: number): void {
-    if (!tempo || tempo.confidence <= 0.3) return;
+    if (!tempo || tempo.confidence < CONFIDENT) return;
     const period = 60000 / tempo.bpm;
     if (this.state(now) === null) {
       this.period = period;

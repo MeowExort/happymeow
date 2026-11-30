@@ -9,6 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import type { AppSettings } from '@happymeow/shared';
 import { Cat, type Bounds } from './cat/cat';
+import { Groove } from './cat/groove';
 import { createEffects, drawCat, type DrawResult } from './cat/renderer';
 import { loadSprites, pickSize } from './cat/sprites';
 import { ledgesFrom, type WindowBox } from './cat/world';
@@ -16,7 +17,7 @@ import { SourceWatcher, type Source } from './watch/source';
 import { Debounce, findVideo, seatFor, type MediaState } from './watch/video';
 import { Voice } from './sound/meow';
 import { loadSettings, onSettingsChange, updateSettings } from './settings/store';
-import { SING_ERROR_KEY, Singer } from './sing/singer';
+import { Ears, SING_ERROR_KEY } from './music/ears';
 import { startSync, type SyncHandle } from './account/sync';
 import { me, serverUrl } from './account/api';
 
@@ -173,7 +174,7 @@ function applySettings(next: AppSettings, previous?: AppSettings): void {
   if (!previous || previous.style !== next.style || previous.catHeight !== next.catHeight) {
     void reloadSprites();
   }
-  singer.setEnabled(next.sing);
+  ears.setEnabled(next.sing);
   if (inTauri) {
     void invoke('set_tray_state', {
       state: {
@@ -198,23 +199,8 @@ function change(patch: Partial<AppSettings>): void {
   sync?.settingsChanged(patch);
 }
 
-// ---- Пение ----
-const singer = new Singer(voice, {
-  onSinging: (on) => {
-    fx.singing = on;
-  },
-  onNote: () => {
-    if (cat.pose === 'sleep' || cat.pose === 'loaf') cat.wake();
-    const rect = lastDraw?.rect;
-    if (rect) {
-      fx.notes.push({
-        x: rect.x + rect.width * (0.5 + 0.3 * cat.facing),
-        y: rect.y + rect.height * 0.15,
-        age: 0,
-        glyph: Math.random() < 0.5 ? '♪' : '♫',
-      });
-    }
-  },
+// ---- Музыка ----
+const ears = new Ears(voice, {
   onStartle: () => {
     const now = performance.now();
     if (!cat.watching || now - lastStartle < 20000) return;
@@ -226,7 +212,7 @@ const singer = new Singer(voice, {
   onLevel: (level, bpm) => {
     if (inTauri) void emitTo('settings', 'sing-level', { level, bpm }).catch(() => {});
   },
-  // Не вышло слушать звук (например, нет разрешения на macOS): выключаем подпевание
+  // Не вышло слушать звук (например, нет разрешения на macOS): выключаем качание
   // на этом компьютере и показываем причину в настройках.
   onError: (message) => {
     const prev = settings;
@@ -243,9 +229,36 @@ const singer = new Singer(voice, {
 let source: Source | null = null;
 let sounding: string[] | null = null;
 const sourceWatcher = new SourceWatcher();
-/** Под видео, мессенджеры и неизвестное не поём и не киваем. */
-const musicOnly = () => !source || source.kind === 'music';
-singer.canSing = () => !cat.watching && musicOnly();
+const groove = new Groove();
+/** Под видео, мессенджеры и неизвестное головой не качаем. */
+const mayGroove = () => !cat.watching && (ears.demo || !source || source.kind === 'music');
+
+/** Качание головой и нотки: место в такте на этот кадр. */
+function danceFrame(now: number): void {
+  const beat = mayGroove() ? ears.beat(now) : null;
+  cat.music = !!beat;
+  if (beat && !settings.quiet && cat.pose === 'loaf' && cat.wantsGroove(now)) cat.wake();
+  const idleFrame = cat.player.anim === 'idle' ? cat.idleFrame(now) : -1;
+  const out = groove.update({
+    beat: cat.wantsGroove(now) ? beat : null,
+    ready: cat.canGroove(),
+    idleFrame,
+    now,
+  });
+  cat.bob = out.bob;
+  cat.bobHold = out.hold;
+  if (out.ended) cat.endGroove(now);
+  const rect = lastDraw?.rect;
+  if (out.hit === null || !rect) return;
+  // Нотка на каждую долю: то слева от головы, то справа.
+  const side = out.hit % 2 === 0 ? -1 : 1;
+  fx.notes.push({
+    x: rect.x + rect.width * (0.5 + 0.38 * side),
+    y: rect.y + rect.height * 0.2,
+    age: 0,
+    glyph: out.hit % 4 === 0 ? '♫' : '♪',
+  });
+}
 let lastStartle = 0;
 
 // ---- Смотрим видео вместе ----
@@ -517,7 +530,7 @@ window.addEventListener('storage', (e) => {
 });
 
 if (inTauri) {
-  await listen('sing-demo', () => void singer.playDemo());
+  await listen('sing-demo', () => void ears.playDemo());
   await listen('account-changed', () => location.reload());
 }
 
@@ -575,7 +588,7 @@ function frame(now: number): void {
   followCarrier();
   sendCarrier();
   cat.update(now, dt);
-  fx.beat = singer.mayNod() ? (singer.beat(now)?.position ?? null) : null;
+  danceFrame(now);
   reactToCursor(now);
   g.clearRect(0, 0, window.innerWidth, window.innerHeight);
   lastDraw = drawCat(g, cat, now, fx, dt);
@@ -589,7 +602,8 @@ Object.assign(window, {
   happy: {
     cat,
     voice,
-    singer,
+    ears,
+    groove,
     change,
     /** Подставить окна вручную (в браузере их нет): happy.setWindows([{id, x, y, width, height}]). */
     setWindows: (boxes: WindowBox[]) => {

@@ -409,6 +409,11 @@ def main() -> int:
             log(f"  {clip.name}: {len(clip.frames)} кадров")
         measure(group)
         write_sheets(style, group, fps)
+    # Качание головой собирается из кадра idle (см. bob.py).
+    import bob
+
+    for style in styles:
+        bob.write(style)
     write_preview(styles)
     log(f"Готово: {OUT_DIR.relative_to(ROOT)}")
     return 0
