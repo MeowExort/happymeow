@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PcmAnalyser, type HeardNote } from './listener';
+import { PcmAnalyser, type HeardOnset } from './listener';
+import type { MelodyEvent } from './melody';
 
 /** Щелчки-ноты с тоном 660 Гц каждые 500 мс, отдаём кусками по 2048 отсчётов. */
 function music(seconds: number, rate = 48000): Float32Array {
@@ -15,16 +16,22 @@ function music(seconds: number, rate = 48000): Float32Array {
 
 describe('разбор системного звука', () => {
   it('слышит ноты, их тон и темп', () => {
-    const notes: HeardNote[] = [];
-    const a = new PcmAnalyser((n) => notes.push(n));
+    const notes: HeardOnset[] = [];
+    const melody: MelodyEvent[] = [];
+    const a = new PcmAnalyser(
+      (n) => notes.push(n),
+      (e) => melody.push(e),
+    );
     const rate = 48000;
     const pcm = music(10, rate);
     for (let i = 0; i + 2048 <= pcm.length; i += 2048) {
       a.push(rate, pcm.subarray(i, i + 2048), ((i + 2048) / rate) * 1000);
     }
     expect(notes.length).toBeGreaterThan(12);
-    const pitched = notes.filter((n) => n.pitch && Math.abs(n.pitch - 660) < 20);
-    expect(pitched.length).toBeGreaterThan(notes.length / 2);
+    const sung = melody.filter((e) => e.kind === 'note');
+    expect(sung.length).toBeGreaterThan(0);
+    // 660 Гц — это ми.
+    expect(sung.every((e) => e.kind === 'note' && e.pitchClass === 4)).toBe(true);
     const tempo = a.tempo(10_000)!;
     expect(tempo.bpm).toBeGreaterThan(112);
     expect(tempo.bpm).toBeLessThan(128);

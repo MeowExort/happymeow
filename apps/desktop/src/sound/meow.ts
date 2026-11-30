@@ -8,6 +8,10 @@
  * «м-и-а-у». Мурчание синтезировано.
  */
 
+import { pickForNote, SungNote } from './sing';
+
+import { detectPitch } from '../sing/analysis';
+
 export interface MeowOptions {
   /** Основная высота голоса, Гц (кошки примерно 400–900). */
   pitch?: number;
@@ -211,6 +215,20 @@ function playSample(
   source.stop(t0 + length + 0.02);
 }
 
+/** Нота, которую кот тянет: её можно перевести на другую высоту и отпустить. */
+export interface HeldNote {
+  glide(freq: number): void;
+  release(): void;
+}
+
+/** Высота ровной середины записи: её и тянем. Если сильно расходится с указанной, верим указанной. */
+function middlePitch(buffer: AudioBuffer, listed: number): number {
+  const data = buffer.getChannelData(0);
+  const from = Math.floor(data.length * 0.4);
+  const heard = detectPitch(data.subarray(from, from + 4096), buffer.sampleRate, 250, 1100, 0.3);
+  return heard && Math.abs(heard / listed - 1) < 0.15 ? heard : listed;
+}
+
 /** Один общий звуковой движок на окно. Браузер разрешает звук только после первого действия. */
 export class Voice {
   private ctx: AudioContext | null = null;
@@ -243,7 +261,7 @@ export class Voice {
       );
       for (const d of decoded) {
         if (!d) continue;
-        this.samples.push(d.s);
+        this.samples.push({ ...d.s, pitch: middlePitch(d.buffer, d.s.pitch) });
         this.buffers.push(d.buffer);
       }
     })().catch(() => {});
@@ -275,6 +293,24 @@ export class Voice {
     }
     const pitch = opts.pitch ?? 560 + Math.random() * 160;
     meow(this.context, this.output(), { ...opts, pitch });
+  }
+
+  /** Запеть ноту и тянуть её, пока не отпустят. Без записей или без звука — null. */
+  sing(freq: number, volume = 0.45): HeldNote | null {
+    if (!this.enabled) return null;
+    const index = pickForNote(this.samples, freq);
+    if (index === null) {
+      this.meow({ pitch: freq, duration: 0.4, sung: true });
+      return null;
+    }
+    return new SungNote(
+      this.context,
+      this.output(),
+      this.buffers[index]!,
+      this.samples[index]!,
+      freq,
+      volume,
+    );
   }
 
   purr(seconds?: number): void {

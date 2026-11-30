@@ -9,7 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import type { AppSettings } from '@happymeow/shared';
 import { Cat, type Bounds } from './cat/cat';
-import { createEffects, drawCat, onBeat, type DrawResult } from './cat/renderer';
+import { createEffects, drawCat, type DrawResult } from './cat/renderer';
 import { loadSprites, pickSize } from './cat/sprites';
 import { ledgesFrom, type WindowBox } from './cat/world';
 import { Debounce, findVideo, seatFor, type MediaState } from './watch/video';
@@ -197,8 +197,10 @@ function change(patch: Partial<AppSettings>): void {
 
 // ---- Пение ----
 const singer = new Singer(voice, {
-  onNote: (strength) => {
-    fx.bounce = Math.min(1, 0.6 + strength * 0.4);
+  onSinging: (on) => {
+    fx.singing = on;
+  },
+  onNote: () => {
     if (cat.pose === 'sleep' || cat.pose === 'loaf') cat.wake();
     const rect = lastDraw?.rect;
     if (rect) {
@@ -216,9 +218,6 @@ const singer = new Singer(voice, {
     lastStartle = now;
     fx.bounce = 1;
     if (Math.random() < 0.4) voice.meow({ short: true });
-  },
-  onBeat: (_index, period) => {
-    if (cat.pose === 'sit' || cat.pose === 'loaf') onBeat(fx, period);
   },
   // Индикатор в настройках: слышит ли кот звук и какой темп.
   onLevel: (level, bpm) => {
@@ -532,6 +531,7 @@ function frame(now: number): void {
   followCarrier();
   sendCarrier();
   cat.update(now, dt);
+  fx.beat = singer.beat(now)?.position ?? null;
   reactToCursor(now);
   g.clearRect(0, 0, window.innerWidth, window.innerHeight);
   lastDraw = drawCat(g, cat, now, fx, dt);

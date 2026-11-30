@@ -1,28 +1,41 @@
 /**
- * Подпевание: слушаем музыку, находим начала нот и их высоту и мяукаем на эту же ноту
- * в кошачьей октаве.
+ * Подпевание: слушаем музыку, находим ведущую ноту и поём её мяуканьем в кошачьей октаве,
+ * пока она звучит. Заодно держим ровные часы доли, по ним кот кивает.
  *
- * Источники звука:
+ * Источники:
  *  - системный звук: то, что играет компьютер (музыка, видео). Его снимает приложение
  *    (src-tauri/src/listen.rs) и присылает сюда кусками; микрофон не нужен.
  *  - демо-песенка: встроенная мелодия, чтобы проверить пение без музыки.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { Voice } from '../sound/meow';
-import { detectPitch, OnsetDetector, spectralFlux, toCatRange } from './analysis';
-import { PcmAnalyser, type HeardNote } from './listener';
+import type { HeldNote, Voice } from '../sound/meow';
+import type { Tempo } from './analysis';
+import { BeatClock, type BeatState } from './beat';
+import { PcmAnalyser, type HeardOnset } from './listener';
+import { catFreq, type MelodyEvent } from './melody';
 
 export type SingSource = 'system' | 'demo';
 
 /** Где окно кота оставляет окну настроек причину, по которой не вышло подпевать. */
 export const SING_ERROR_KEY = 'happymeow.singError';
 
+/** Ровный ритм с такой уверенностью бывает у музыки (0,4–0,6), а у речи не выше 0,2. */
+const RHYTHM = 0.25;
+/** Сколько ещё поём, если ритм на время пропал, мс. */
+const RHYTHM_HOLD = 6000;
+/** Слог моложе этого не начинаем заново, а переводим на новую ноту, мс. */
+const MIN_SYLLABLE = 280;
+/** Дольше одну ноту не тянем: надо вдохнуть, мс. */
+const MAX_SYLLABLE = 4000;
+/** После такой паузы октаву выбираем заново, мс. */
+const PHRASE_GAP = 3000;
+
 export interface SingerEvents {
-  /** Кот мяукнул в такт. strength 0..1. */
+  /** Кот начал слог. strength 0..1. */
   onNote: (strength: number, freq: number) => void;
+  /** Кот запел или замолчал. */
+  onSinging?: (on: boolean) => void;
   onError?: (message: string) => void;
-  /** Доля такта: кот качается. `index` растёт с каждой долей, `period` — длина доли, мс. */
-  onBeat?: (index: number, period: number) => void;
   /** Резкий громкий звук, когда петь нельзя (кот смотрит видео). */
   onStartle?: () => void;
   /** Громкость услышанного звука (0..1) и темп, если он слышен. Несколько раз в секунду. */
@@ -61,22 +74,27 @@ export class Singer {
   /** Подпевание включено в настройках (демо-песенка его временно прерывает). */
   private wanted = false;
   private source: SingSource = 'system';
-  /** Для демо: анализатор Web Audio (демо играет сам браузер). */
-  private analyser: AnalyserNode | null = null;
-  private inputNode: AudioNode | null = null;
+  private demoBus: GainNode | null = null;
+  private demoTimers: number[] = [];
+  private demoStartsAt = 0;
+  private demoEndsAt = 0;
   /** Для системного звука: разбор отсчётов, которые присылает приложение. */
   private pcm: PcmAnalyser | null = null;
   private listening = false;
+  /** Слышно ли в захвате самого кота (тогда, пока он поёт, не слушаем). */
+  private hearsSelf = true;
   private timer: number | null = null;
-  private prevSpectrum: Float32Array<ArrayBuffer> | null = null;
-  private detector = new OnsetDetector();
-  private demoStartsAt = 0;
-  private demoEndsAt = 0;
-  private lastMeow = -Infinity;
-  private lastBeat = -Infinity;
-  private beatIndex = 0;
+  private clock = new BeatClock();
+  private lastTempo: Tempo | null = null;
+  /** Когда последний раз слышали ровный ритм: без него это речь или шум. */
+  private rhythmAt = -Infinity;
+  private note: HeldNote | null = null;
+  private singing = false;
+  private syllableAt = -Infinity;
+  private lastNoteAt = -Infinity;
+  private freq: number | null = null;
   private lastLevelReport = 0;
-  /** Можно ли сейчас мяукать (например, не во время фильма). */
+  /** Можно ли сейчас петь (например, не во время фильма). */
   canSing: () => boolean = () => true;
 
   constructor(
@@ -92,35 +110,60 @@ export class Singer {
     else this.stop();
   }
 
-  /** Сыграть демо-песенку и подпевать ей. */
+  /** Где сейчас доля: по ней кот кивает. null — ритма нет. */
+  beat(now = performance.now()): BeatState | null {
+    if (!this.enabled) return null;
+    if (this.source === 'demo') {
+      const periodMs = 60000 / DEMO_BPM;
+      if (now < this.demoStartsAt) return null;
+      return { position: (now - this.demoStartsAt) / periodMs, periodMs };
+    }
+    if (!this.pcm || this.pcm.level <= 0.004) return null;
+    return this.clock.state(now);
+  }
+
+  /** Сыграть демо-песенку и подпевать ей: ноты известны заранее. */
   async playDemo(): Promise<void> {
     this.stop();
     this.enabled = true;
     this.source = 'demo';
     const ctx = this.voice.context;
     await ctx.resume();
-    const analyser = this.makeAnalyser(ctx);
     const bus = ctx.createGain();
     bus.gain.value = 0.35;
     bus.connect(ctx.destination);
-    bus.connect(analyser);
-    this.inputNode = bus;
+    this.demoBus = bus;
     const beat = 60 / DEMO_BPM;
-    let t = ctx.currentTime + 0.3;
-    this.demoStartsAt = performance.now() + 300;
+    let delay = 0.3;
+    this.demoStartsAt = performance.now() + delay * 1000;
+    const at = (seconds: number, run: () => void) =>
+      this.demoTimers.push(window.setTimeout(run, seconds * 1000));
     for (const [midi, beats] of DEMO_TUNE) {
-      if (midi > 0) pluck(ctx, bus, 440 * Math.pow(2, (midi - 69) / 12), t, beat * beats * 0.9);
-      t += beat * beats;
+      const length = beat * beats;
+      if (midi > 0) {
+        const t = ctx.currentTime + delay;
+        pluck(ctx, bus, 440 * Math.pow(2, (midi - 69) / 12), t, length * 0.9);
+        at(delay, () => this.startNote(midi % 12, 0.7));
+      } else {
+        at(delay, () => this.endNote());
+      }
+      delay += length;
     }
-    this.demoEndsAt = performance.now() + (t - ctx.currentTime) * 1000 + 500;
+    at(delay, () => this.endNote());
+    this.demoEndsAt = performance.now() + delay * 1000 + 500;
     this.loop();
   }
 
   /** Слушать звук компьютера. Звуковой движок браузера здесь не нужен. */
   private async start(): Promise<void> {
     this.source = 'system';
-    const pcm = new PcmAnalyser((note) => this.heard(note));
+    const pcm = new PcmAnalyser(
+      (onset) => this.heardOnset(onset),
+      (event) => this.heardMelody(event),
+    );
     this.pcm = pcm;
+    this.clock.reset();
+    this.rhythmAt = -Infinity;
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = (chunk) => {
       if (this.pcm !== pcm) return;
@@ -135,7 +178,7 @@ export class Singer {
     };
     this.listening = true;
     try {
-      await invoke('start_listening', { onAudio: channel });
+      this.hearsSelf = await invoke<boolean>('start_listening', { onAudio: channel });
     } catch (e) {
       this.listening = false;
       this.stop();
@@ -150,122 +193,100 @@ export class Singer {
     this.loop();
   }
 
-  /** Услышали начало ноты в системном звуке: подпеваем, но не на каждую. */
-  private heard(note: HeardNote): void {
-    const pcm = this.pcm;
-    if (!pcm) return;
-    if (!this.canSing()) {
-      // Кот смотрит видео: на резкий громкий звук только вздрагивает.
-      if (note.strength > 0.9) this.events.onStartle?.();
-      return;
-    }
-    if (note.strength < 0.45 || note.time - this.lastMeow < 650) return;
-    const tempo = pcm.tempo();
-    if (tempo && tempo.confidence > 0.3) {
-      // Ритм слышен: мяукаем только на долю, а не между ними.
-      const period = 60000 / tempo.bpm;
-      const phase = (((note.time - tempo.lastBeat) % period) + period) % period;
-      if (Math.min(phase, period - phase) > 90) return;
-    }
-    if (Math.random() > 0.75) return;
-    this.sing(note.strength, note.pitch);
+  private heardOnset(onset: HeardOnset): void {
+    // Кот смотрит видео: на резкий громкий звук только вздрагивает.
+    if (!this.canSing() && onset.strength > 0.9) this.events.onStartle?.();
   }
 
-  private makeAnalyser(ctx: AudioContext): AnalyserNode {
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0;
-    this.analyser = analyser;
-    this.prevSpectrum = null;
-    this.detector = new OnsetDetector();
-    return analyser;
+  private heardMelody(event: MelodyEvent): void {
+    const pcm = this.pcm;
+    if (!pcm) return;
+    if (
+      event.kind === 'end' ||
+      !this.canSing() ||
+      performance.now() - this.rhythmAt > RHYTHM_HOLD
+    ) {
+      this.endNote();
+      return;
+    }
+    this.startNote(event.pitchClass, event.strength);
+  }
+
+  /** Запеть ноту: новым слогом или, если слог только начался, плавным переходом. */
+  private startNote(pitchClass: number, strength: number): void {
+    const now = performance.now();
+    if (now - this.lastNoteAt > PHRASE_GAP) this.freq = null;
+    this.freq = catFreq(pitchClass, this.freq);
+    this.lastNoteAt = now;
+    if (this.note && now - this.syllableAt < MIN_SYLLABLE) {
+      this.note.glide(this.freq);
+      return;
+    }
+    this.note?.release();
+    this.note = this.voice.sing(this.freq);
+    this.syllableAt = now;
+    this.setSinging(true);
+    this.events.onNote(strength, this.freq);
+    if (this.source === 'system' && this.hearsSelf) {
+      // Себя слышно в захвате: поём коротко и пока не слушаем.
+      this.pcm?.mute(now + 500);
+      window.setTimeout(() => this.endNote(), 350);
+    }
+  }
+
+  private endNote(): void {
+    this.note?.release();
+    this.note = null;
+    this.setSinging(false);
+  }
+
+  private setSinging(on: boolean): void {
+    if (on === this.singing) return;
+    this.singing = on;
+    this.events.onSinging?.(on);
   }
 
   private loop(): void {
     if (this.timer !== null) window.clearInterval(this.timer);
-    this.timer = window.setInterval(() => this.tick(), 15);
+    this.timer = window.setInterval(() => this.tick(), 30);
   }
 
   private tick(): void {
     const now = performance.now();
-    if (this.source === 'system') {
-      this.tickSystem(now);
-      return;
-    }
-    const analyser = this.analyser;
-    if (!analyser) return;
-    if (now > this.demoEndsAt) {
-      this.stop();
-      if (this.wanted) this.setEnabled(true);
-      return;
-    }
-    // Темп демо известен заранее: качаемся ровно в такт.
-    const period = 60000 / DEMO_BPM;
-    if (now >= this.demoStartsAt) {
-      const k = Math.floor((now - this.demoStartsAt) / period);
-      this.beat(this.demoStartsAt + k * period, period);
-    }
-    const spectrum = new Float32Array(analyser.frequencyBinCount);
-    analyser.getFloatFrequencyData(spectrum);
-    // Смотрим только на полосу, где живут мелодия и ударные (примерно до 5 кГц).
-    const band = spectrum.subarray(0, Math.floor(spectrum.length * 0.23));
-    if (this.prevSpectrum) {
-      const strength = this.detector.push(spectralFlux(this.prevSpectrum, band), now);
-      if (strength !== null) {
-        // Высоту берём чуть позже начала ноты, когда звук устоялся.
-        window.setTimeout(() => {
-          const a = this.analyser;
-          if (!a) return;
-          const samples = new Float32Array(a.fftSize);
-          a.getFloatTimeDomainData(samples);
-          this.sing(strength, detectPitch(samples, a.context.sampleRate));
-        }, 35);
+    if (this.singing && (now - this.syllableAt > MAX_SYLLABLE || !this.canSing())) this.endNote();
+    if (this.source === 'demo') {
+      if (now > this.demoEndsAt) {
+        this.stop();
+        if (this.wanted) this.setEnabled(true);
       }
+      return;
     }
-    this.prevSpectrum = band.slice();
-  }
-
-  private tickSystem(now: number): void {
     const pcm = this.pcm;
     if (!pcm) return;
+    // Система перестала присылать звук (тишина): ноту не тянем.
+    if (this.singing && now - pcm.heardAt > 300) this.endNote();
     const tempo = pcm.tempo(now);
     const loud = pcm.level > 0.004;
+    if (tempo !== this.lastTempo) {
+      this.lastTempo = tempo;
+      if (loud) this.clock.update(tempo, now);
+      if (loud && tempo && tempo.confidence > RHYTHM) this.rhythmAt = now;
+    }
     if (now - this.lastLevelReport > 200) {
       this.lastLevelReport = now;
       const bpm = tempo && tempo.confidence > 0.3 && loud ? Math.round(tempo.bpm) : null;
       this.events.onLevel?.(pcm.level, bpm);
     }
-    if (!tempo || tempo.confidence <= 0.3 || !loud) return;
-    const period = 60000 / tempo.bpm;
-    const k = Math.floor((now - tempo.lastBeat) / period);
-    this.beat(tempo.lastBeat + k * period, period);
-  }
-
-  /** Доля в момент `at`: сообщаем один раз, если она только что наступила. */
-  private beat(at: number, period: number): void {
-    const now = performance.now();
-    if (now - at > 80 || at - this.lastBeat < period * 0.5) return;
-    this.lastBeat = at;
-    this.beatIndex++;
-    this.events.onBeat?.(this.beatIndex, period);
-  }
-
-  private sing(strength: number, freq: number | null): void {
-    const pitch = toCatRange(freq ?? 520 + Math.random() * 200);
-    const duration = 0.22 + strength * 0.25;
-    this.lastMeow = performance.now();
-    this.voice.meow({ pitch, duration, sung: true, short: duration < 0.3 });
-    // Собственное мяуканье тоже звучит из колонок: его не слушаем.
-    if (this.source === 'system') this.pcm?.mute(performance.now() + duration * 1000 + 120);
-    this.events.onNote(strength, pitch);
   }
 
   stop(): void {
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
-    this.inputNode?.disconnect();
-    this.inputNode = null;
-    this.analyser = null;
+    for (const t of this.demoTimers) window.clearTimeout(t);
+    this.demoTimers = [];
+    this.endNote();
+    this.demoBus?.disconnect();
+    this.demoBus = null;
     this.pcm = null;
     if (this.listening) {
       this.listening = false;

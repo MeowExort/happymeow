@@ -3,25 +3,18 @@
  * Работает прямо на отсчётах, без звукового движка браузера: тот до первого клика по окну
  * может стоять на паузе, и тогда кот ничего бы не услышал.
  */
-import {
-  detectPitch,
-  OnsetDetector,
-  spectralFlux,
-  spectrumDb,
-  TempoTracker,
-  type Tempo,
-} from './analysis';
+import { OnsetDetector, spectralFlux, spectrumDb, TempoTracker, type Tempo } from './analysis';
+import { MelodyTracker, type MelodyEvent } from './melody';
 
 const FRAME = 2048;
 const HOP = 1024;
 /** Мелодия и ударные живут примерно до 5 кГц. */
 const BAND_HZ = 5000;
 
-export interface HeardNote {
-  /** Сила начала ноты 0..1. */
+/** Резкое начало звука (удар, хлопок). */
+export interface HeardOnset {
+  /** Сила 0..1. */
   strength: number;
-  /** Высота, Гц, если удалось расслышать. */
-  pitch: number | null;
   /** Когда (performance.now()). */
   time: number;
 }
@@ -37,8 +30,16 @@ export class PcmAnalyser {
   private tempoCache: { at: number; value: Tempo | null } = { at: 0, value: null };
   /** Громкость (RMS) последних кадров, сглаженная. */
   level = 0;
+  /** Когда пришёл последний кусок звука. */
+  heardAt = -Infinity;
 
-  constructor(private onNote: (note: HeardNote) => void) {}
+  private melody = new MelodyTracker();
+  private deafUntil = -Infinity;
+
+  constructor(
+    private onOnset: (onset: HeardOnset) => void,
+    private onMelody: (event: MelodyEvent) => void = () => {},
+  ) {}
 
   /** Кусок от приложения: частота (u32) и отсчёты f32. */
   pushChunk(data: ArrayBuffer | number[], now = performance.now()): void {
@@ -51,11 +52,15 @@ export class PcmAnalyser {
   }
 
   push(rate: number, samples: Float32Array, now: number): void {
+    this.heardAt = now;
     if (rate !== this.rate) {
       this.rate = rate;
       this.buf = new Float32Array(0);
       this.prev = null;
       this.tracker = new TempoTracker((HOP / rate) * 1000);
+    }
+    if (now >= this.deafUntil) {
+      for (const e of this.melody.push(rate, samples)) this.onMelody(e);
     }
     const ms = (n: number) => (n / this.rate) * 1000;
     // Часы звука: конец куска — «сейчас». Если сильно разошлись (была пауза), выравниваем.
@@ -85,7 +90,7 @@ export class PcmAnalyser {
     this.tracker?.push(flux, time);
     const strength = this.detector.push(flux, time);
     if (strength !== null && rms > 0.003) {
-      this.onNote({ strength, pitch: detectPitch(frame, this.rate), time });
+      this.onOnset({ strength, time });
     }
   }
 
@@ -100,6 +105,7 @@ export class PcmAnalyser {
   /** Не слышать себя, пока кот мяукает. */
   mute(untilMs: number): void {
     this.detector.mute(untilMs);
+    this.deafUntil = untilMs;
   }
 
   reset(): void {
@@ -107,6 +113,7 @@ export class PcmAnalyser {
     this.buf = new Float32Array(0);
     this.prev = null;
     this.detector = new OnsetDetector();
+    this.melody = new MelodyTracker();
     this.tracker = null;
     this.level = 0;
     this.tempoCache = { at: 0, value: null };
