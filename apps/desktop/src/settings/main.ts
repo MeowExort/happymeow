@@ -12,6 +12,7 @@ import {
   verifyCode,
 } from '../account/api';
 import { loadSettings, onSettingsChange, updateSettings } from './store';
+import { SING_ERROR_KEY } from '../sing/singer';
 
 const inTauri = '__TAURI_INTERNALS__' in window;
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -44,6 +45,28 @@ onSettingsChange(render);
 
 $('#demo').addEventListener('click', () => {
   if (inTauri) void emitTo('cat', 'sing-demo');
+});
+
+// Почему не получилось подпевать: показываем, пока снова не включат.
+const singError = $('#sing-error');
+function showSingError(): void {
+  try {
+    singError.textContent = localStorage.getItem(SING_ERROR_KEY) ?? '';
+  } catch {
+    singError.textContent = '';
+  }
+}
+showSingError();
+window.addEventListener('storage', (e) => {
+  if (e.key === SING_ERROR_KEY) showSingError();
+});
+$<HTMLInputElement>('input[name="sing"]').addEventListener('change', () => {
+  try {
+    localStorage.removeItem(SING_ERROR_KEY);
+  } catch {
+    // ничего
+  }
+  showSingError();
 });
 
 // ---- Автозапуск ----

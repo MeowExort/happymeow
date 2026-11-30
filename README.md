@@ -20,7 +20,7 @@
 Нужны Node.js 22+, pnpm 10+ и Rust (stable). На Linux ещё системные библиотеки:
 
 ```sh
-sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libpulse-dev
 ```
 
 Дальше:

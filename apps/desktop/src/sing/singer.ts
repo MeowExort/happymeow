@@ -3,15 +3,18 @@
  * в кошачьей октаве.
  *
  * Источники звука:
- *  - микрофон: кот слышит то же, что и вы (музыку из колонок, пение). Работает везде.
+ *  - системный звук: то, что играет компьютер (музыка, видео). Его снимает приложение
+ *    (src-tauri/src/listen.rs) и присылает сюда кусками; микрофон не нужен.
  *  - демо-песенка: встроенная мелодия, чтобы проверить пение без музыки.
- * Захват системного звука напрямую (без микрофона) — отдельная задача на потом:
- * на каждой системе он устроен по-своему.
  */
+import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Voice } from '../sound/meow';
 import { detectPitch, OnsetDetector, spectralFlux, toCatRange } from './analysis';
 
-export type SingSource = 'mic' | 'demo';
+export type SingSource = 'system' | 'demo';
+
+/** Где окно кота оставляет окну настроек причину, по которой не вышло подпевать. */
+export const SING_ERROR_KEY = 'happymeow.singError';
 
 export interface SingerEvents {
   /** Кот мяукнул в такт. strength 0..1. */
@@ -48,10 +51,14 @@ const DEMO_BPM = 112;
 
 export class Singer {
   private enabled = false;
-  private source: SingSource = 'mic';
+  /** Подпевание включено в настройках (демо-песенка его временно прерывает). */
+  private wanted = false;
+  private source: SingSource = 'system';
   private analyser: AnalyserNode | null = null;
-  private micStream: MediaStream | null = null;
   private inputNode: AudioNode | null = null;
+  private listening = false;
+  /** Когда в AudioContext начнётся следующий присланный кусок звука. */
+  private nextAt = 0;
   private timer: number | null = null;
   private prevSpectrum: Float32Array<ArrayBuffer> | null = null;
   private detector = new OnsetDetector();
@@ -63,6 +70,7 @@ export class Singer {
   ) {}
 
   setEnabled(on: boolean): void {
+    this.wanted = on;
     if (on === this.enabled) return;
     this.enabled = on;
     if (on) void this.start();
@@ -93,27 +101,52 @@ export class Singer {
   }
 
   private async start(): Promise<void> {
-    this.source = 'mic';
+    this.source = 'system';
     const ctx = this.voice.context;
-    try {
-      this.micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      });
-    } catch {
-      this.events.onError?.('Нет доступа к микрофону: разрешите его в настройках системы.');
-      this.enabled = false;
-      return;
-    }
-    if (!this.enabled) {
-      this.stopMic();
-      return;
-    }
     await ctx.resume();
     const analyser = this.makeAnalyser(ctx);
-    const mic = ctx.createMediaStreamSource(this.micStream);
-    mic.connect(analyser);
-    this.inputNode = mic;
+    // Анализатор должен быть подключён к выходу, чтобы звук через него шёл,
+    // но сами куски не слышны: громкость ноль.
+    const silent = ctx.createGain();
+    silent.gain.value = 0;
+    analyser.connect(silent).connect(ctx.destination);
+    this.inputNode = silent;
+    this.nextAt = 0;
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = (chunk) => this.feed(analyser, chunk);
+    this.listening = true;
+    try {
+      await invoke('start_listening', { onAudio: channel });
+    } catch (e) {
+      this.listening = false;
+      this.stop();
+      this.enabled = false;
+      this.events.onError?.(String(e));
+      return;
+    }
+    if (!this.enabled || this.analyser !== analyser) {
+      this.stop();
+      return;
+    }
     this.loop();
+  }
+
+  /** Кусок системного звука: частота (u32) и отсчёты f32. Ставим в очередь за предыдущим. */
+  private feed(analyser: AnalyserNode, chunk: ArrayBuffer): void {
+    if (this.analyser !== analyser || chunk.byteLength <= 4) return;
+    const ctx = analyser.context;
+    const rate = new DataView(chunk).getUint32(0, true);
+    const samples = new Float32Array(chunk, 4, (chunk.byteLength - 4) >> 2);
+    const buffer = ctx.createBuffer(1, samples.length, rate);
+    buffer.copyToChannel(samples, 0);
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.connect(analyser);
+    // Если отстали или убежали вперёд (система притормозила), начинаем очередь заново.
+    const now = ctx.currentTime;
+    if (this.nextAt < now || this.nextAt > now + 0.5) this.nextAt = now + 0.05;
+    node.start(this.nextAt);
+    this.nextAt += buffer.duration;
   }
 
   private makeAnalyser(ctx: AudioContext): AnalyserNode {
@@ -136,6 +169,7 @@ export class Singer {
     if (!analyser) return;
     if (this.source === 'demo' && performance.now() > this.demoEndsAt) {
       this.stop();
+      if (this.wanted) this.setEnabled(true);
       return;
     }
     const spectrum = new Float32Array(analyser.frequencyBinCount);
@@ -162,14 +196,9 @@ export class Singer {
     const pitch = toCatRange(freq ?? 520 + Math.random() * 200);
     const duration = 0.22 + strength * 0.25;
     this.voice.meow({ pitch, duration, sung: true, short: duration < 0.3 });
-    // Не слушаем собственное мяуканье через микрофон.
-    if (this.source === 'mic') this.detector.mute(performance.now() + duration * 1000 + 80);
+    // Собственное мяуканье тоже звучит из колонок: его не слушаем.
+    if (this.source === 'system') this.detector.mute(performance.now() + duration * 1000 + 80);
     this.events.onNote(strength, pitch);
-  }
-
-  private stopMic(): void {
-    this.micStream?.getTracks().forEach((t) => t.stop());
-    this.micStream = null;
   }
 
   stop(): void {
@@ -178,7 +207,10 @@ export class Singer {
     this.inputNode?.disconnect();
     this.inputNode = null;
     this.analyser = null;
-    this.stopMic();
+    if (this.listening) {
+      this.listening = false;
+      void invoke('stop_listening').catch(() => {});
+    }
     if (this.source === 'demo') this.enabled = false;
   }
 }

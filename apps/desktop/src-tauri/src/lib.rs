@@ -1,4 +1,5 @@
 mod hit;
+mod listen;
 mod monitors;
 mod overlay;
 mod tray;
@@ -24,10 +25,13 @@ pub fn run() {
         ))
         .manage(overlay::CatRect::default())
         .manage(overlay::CurrentMonitor::default())
+        .manage(listen::Listening::default())
         .invoke_handler(tauri::generate_handler![
             overlay::set_cat_rect,
             overlay::overlay_info,
             overlay::move_overlay,
+            listen::start_listening,
+            listen::stop_listening,
             tray::set_tray_state,
             tray::open_settings_window,
             tray::quit_app,

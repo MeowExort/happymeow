@@ -14,7 +14,7 @@ import { loadSprites, pickSize } from './cat/sprites';
 import { ledgesFrom, type WindowBox } from './cat/world';
 import { Voice } from './sound/meow';
 import { loadSettings, onSettingsChange, updateSettings } from './settings/store';
-import { Singer } from './sing/singer';
+import { SING_ERROR_KEY, Singer } from './sing/singer';
 import { startSync, type SyncHandle } from './account/sync';
 import { me, serverUrl } from './account/api';
 
@@ -135,6 +135,17 @@ const singer = new Singer(voice, {
         age: 0,
         glyph: Math.random() < 0.5 ? '♪' : '♫',
       });
+    }
+  },
+  // Не вышло слушать звук (например, нет разрешения на macOS): выключаем подпевание
+  // на этом компьютере и показываем причину в настройках.
+  onError: (message) => {
+    const prev = settings;
+    applySettings(updateSettings({ sing: false }), prev);
+    try {
+      localStorage.setItem(SING_ERROR_KEY, message);
+    } catch {
+      // Без хранилища просто не покажем причину.
     }
   },
 });
