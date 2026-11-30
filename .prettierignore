@@ -4,3 +4,5 @@ apps/desktop/src-tauri/gen
 apps/desktop/public/cat
 tools/sprites/clips.json
 dist
+assets/source/meows
+apps/desktop/public/sound
