@@ -1,26 +1,40 @@
 name: Мяуканья
 
 # Ищет свободные (CC0 / общественное достояние) записи мяуканья на Wikimedia Commons
-# и выкладывает их артефактом. Ничего не коммитит: лучшие выбираем вручную.
+# и коммитит их в assets/source/meows той же ветки. Лучшие потом готовит
+# tools/meows/prepare.py. Запуск только вручную.
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: meows-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   fetch:
     name: Поиск и скачивание
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python tools/meows/fetch.py out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: meows
-          path: out
-          retention-days: 7
+      - run: |
+          rm -rf assets/source/meows
+          python tools/meows/fetch.py assets/source/meows
+      - name: Коммит результата
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/source/meows
+          if git diff --cached --quiet; then
+            echo "Ничего не изменилось"
+            exit 0
+          fi
+          git commit -m "Мяуканья: свободные записи с Wikimedia Commons"
+          git pull --rebase
+          git push

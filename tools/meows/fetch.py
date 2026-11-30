@@ -3,10 +3,10 @@
 свободно использовать (CC0 или общественное достояние).
 
 Запускается в GitHub Actions (workflow «Мяуканья»): из рабочей среды эти сайты
-недоступны. Результат — папка out/ с файлами и manifest.json (откуда, лицензия, автор),
-из неё вручную выбираем лучшие и кладём в приложение.
+недоступны. Результат — папка с файлами и manifest.json (откуда, лицензия, автор);
+workflow коммитит её в assets/source/meows, а лучшие записи потом готовит prepare.py.
 
-    python tools/meows/fetch.py out
+    python tools/meows/fetch.py assets/source/meows
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -24,6 +25,8 @@ HEADERS = {"User-Agent": "happymeow-asset-fetch/1.0 (sound search for a desktop 
 
 QUERIES = [
     "meow",
+    "cat purr",
+    "purring cat",
     "meowing",
     "cat meow",
     "cat vocalization",
@@ -40,6 +43,9 @@ CATEGORIES = [
     "Category:Sounds of cats",
     "Category:Felis catus (audio)",
 ]
+# Только кошки: без синусоид и без людей, произносящих слово «мяу» (Lingua Libre).
+ABOUT_CATS = re.compile(r"meow|miau|miaou|maull|mjau|mew|purr|ronron|cat|kitten|gat[ao]|katze|chat|мяу|кош|кот", re.I)
+SKIP = re.compile(r"^File:LL-|sine wave", re.I)
 FREE = re.compile(r"^(cc0|cc-zero|public domain|pd\b|pd-)", re.I)
 MAX_SECONDS = 60
 
@@ -122,8 +128,27 @@ def info(batch: list[str]) -> list[dict]:
     return out
 
 
+def download(url: str) -> bytes | None:
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                print(f"  ошибка {e.code}")
+                return None
+            wait = int(e.headers.get("Retry-After") or 0) or 20 * (attempt + 1)
+            print(f"  слишком часто, ждём {wait} с")
+            time.sleep(wait)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ошибка {e}")
+            time.sleep(5)
+    return None
+
+
 def main() -> None:
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "out")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "assets/source/meows")
     (out / "files").mkdir(parents=True, exist_ok=True)
     names = sorted(titles())
     print(f"всего найдено: {len(names)}")
@@ -136,19 +161,20 @@ def main() -> None:
             it["mime"] or ""
         ).endswith("ogg")
         short = it["duration"] is None or it["duration"] <= MAX_SECONDS
-        it["download"] = it["free"] and audio and short and bool(it["url"])
+        cats = bool(ABOUT_CATS.search(it["title"] or "")) and not SKIP.search(it["title"] or "")
+        it["download"] = it["free"] and audio and short and cats and bool(it["url"])
     for n, it in enumerate(x for x in items if x["download"]):
         ext = Path(urllib.parse.urlparse(it["url"]).path).suffix.lower() or ".bin"
         name = f"{n:03d}{ext}"
-        try:
-            req = urllib.request.Request(it["url"], headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=60) as r:
-                (out / "files" / name).write_bytes(r.read())
-            it["file"] = name
-            print(f"скачан {name}: {it['title']} ({it['license']})")
-        except Exception as e:  # noqa: BLE001
-            print(f"не скачан {it['title']}: {e}")
-        time.sleep(0.5)
+        data = download(it["url"])
+        if data is None:
+            print(f"не скачан {it['title']}")
+            continue
+        (out / "files" / name).write_bytes(data)
+        it["file"] = name
+        print(f"скачан {name}: {it['title']} ({it['license']})")
+        # Commons ограничивает частоту скачиваний: не торопимся.
+        time.sleep(3)
     (out / "manifest.json").write_text(json.dumps(items, ensure_ascii=False, indent=1))
     free = sum(1 for x in items if x.get("file"))
     print(f"скачано свободных записей: {free} из {len(items)} найденных")
