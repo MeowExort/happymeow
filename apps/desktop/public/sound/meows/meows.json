@@ -1,0 +1,68 @@
+[
+  {
+    "file": "meow-01.wav",
+    "pitch": 604,
+    "duration": 0.3,
+    "kind": "short"
+  },
+  {
+    "file": "meow-02.wav",
+    "pitch": 593,
+    "duration": 0.3,
+    "kind": "short"
+  },
+  {
+    "file": "meow-03.wav",
+    "pitch": 552,
+    "duration": 0.3,
+    "kind": "short"
+  },
+  {
+    "file": "meow-04.wav",
+    "pitch": 333,
+    "duration": 0.3,
+    "kind": "short"
+  },
+  {
+    "file": "meow-05.wav",
+    "pitch": 492,
+    "duration": 0.61,
+    "kind": "long"
+  },
+  {
+    "file": "meow-06.wav",
+    "pitch": 333,
+    "duration": 0.84,
+    "kind": "long"
+  },
+  {
+    "file": "meow-07.wav",
+    "pitch": 478,
+    "duration": 0.84,
+    "kind": "long"
+  },
+  {
+    "file": "meow-08.wav",
+    "pitch": 552,
+    "duration": 0.88,
+    "kind": "long"
+  },
+  {
+    "file": "meow-09.wav",
+    "pitch": 533,
+    "duration": 0.976,
+    "kind": "long"
+  },
+  {
+    "file": "meow-10.wav",
+    "pitch": 593,
+    "duration": 1.04,
+    "kind": "long"
+  },
+  {
+    "file": "meow-11.wav",
+    "pitch": 604,
+    "duration": 1.23,
+    "kind": "long"
+  }
+]

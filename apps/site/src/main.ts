@@ -35,9 +35,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-style]')) {
 // Погладить: мяукает (звук только после клика — так требуют браузеры) и подпрыгивает.
 stageEl.addEventListener('click', (e) => {
   if (!canvas.hidden && !stage.hit(e.clientX, e.clientY)) return;
-  voice ??= new Voice();
-  void voice.context.resume();
-  voice.meow();
+  const v = (voice ??= new Voice());
+  void v.context.resume();
+  // Первый раз ждём, пока загрузятся записи, дальше мяукает сразу.
+  void v.load().then(() => v.meow());
   stage.poke();
   if (!poster.hidden) {
     poster.classList.remove('hop');

@@ -82,6 +82,7 @@ function resizeCanvas(): void {
 let settings: AppSettings = loadSettings();
 let sync: SyncHandle | null = null;
 const voice = new Voice();
+void voice.load();
 const fx = createEffects();
 const firstInfo = await overlayInfo();
 const cat = new Cat(boundsFrom(firstInfo));

@@ -1,10 +1,11 @@
 /**
- * Мяуканье и мурчание, синтезированные в Web Audio.
+ * Голос кота.
  *
- * Готовые записи мяуканий скачать из этой среды не получилось, поэтому голос пока
- * синтезирован: пилообразный «голосовые связки» + фильтры-форманты, которые плавно
- * переходят «м-и-а-у». Плюс синтеза — мяукать можно на любой ноте, это нужно для
- * подпевания. Когда появятся записи настоящего Хэппи, их можно подставить сюда же.
+ * Мяуканья — настоящие записи (public/sound/meows, свободные лицензии, см. CREDITS.md).
+ * Для пения запись проигрываем быстрее или медленнее, чтобы попасть в ноту: у каждой
+ * записи в meows.json указана её собственная высота. Пока записи не загрузились (или если
+ * не загрузились совсем), мяукаем синтезом: пилообразный «голос» + фильтры-форманты
+ * «м-и-а-у». Мурчание синтезировано.
  */
 
 export interface MeowOptions {
@@ -133,12 +134,121 @@ export function purr(ctx: BaseAudioContext, dest: AudioNode, seconds = 1.6, volu
   lfo.stop(t0 + seconds);
 }
 
+/** Запись мяуканья из meows.json. */
+export interface MeowSample {
+  file: string;
+  /** Основная высота голоса на записи, Гц. */
+  pitch: number;
+  /** Длительность, секунды. */
+  duration: number;
+  /** Короткое «мр?» или полное «мяу». */
+  kind: 'short' | 'long';
+  /** Громкость, при которой записи звучат одинаково. */
+  gain?: number;
+}
+
+/** Насколько можно ускорять и замедлять запись, пока она звучит естественно. */
+const RATE_RANGE: [number, number] = [0.6, 1.7];
+
+export interface SamplePick {
+  index: number;
+  rate: number;
+}
+
+/**
+ * Какую запись взять и с какой скоростью играть. Для пения — ту, что после подгонки
+ * высоты ближе всего по длительности к нужной ноте (из трёх лучших случайно).
+ */
+export function pickSample(
+  samples: MeowSample[],
+  opts: MeowOptions,
+  random: () => number = Math.random,
+): SamplePick | null {
+  if (samples.length === 0) return null;
+  const want = opts.short ? 'short' : 'long';
+  let pool = samples.map((s, index) => ({ s, index })).filter((x) => x.s.kind === want);
+  if (pool.length === 0) pool = samples.map((s, index) => ({ s, index }));
+  const clamp = (r: number) => Math.min(RATE_RANGE[1], Math.max(RATE_RANGE[0], r));
+  const rateFor = (s: MeowSample) =>
+    opts.pitch ? clamp(opts.pitch / s.pitch) : 0.92 + random() * 0.16;
+  if (opts.duration) {
+    const d = opts.duration;
+    pool.sort((a, b) => {
+      const da = Math.abs(a.s.duration / rateFor(a.s) - d);
+      const db = Math.abs(b.s.duration / rateFor(b.s) - d);
+      return da - db;
+    });
+    pool = pool.slice(0, 3);
+  }
+  const chosen = pool[Math.floor(random() * pool.length) % pool.length]!;
+  return { index: chosen.index, rate: rateFor(chosen.s) };
+}
+
+function playSample(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  buffer: AudioBuffer,
+  info: MeowSample,
+  rate: number,
+  opts: MeowOptions,
+): void {
+  const t0 = ctx.currentTime + 0.01;
+  const natural = buffer.duration / rate;
+  // Для пения не тянем ноту дольше нужного: плавно гасим.
+  const length = opts.sung && opts.duration ? Math.min(natural, opts.duration * 1.25) : natural;
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  const volume = (opts.volume ?? 0.5) * (info.gain ?? 1) * 1.6;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(volume, t0);
+  if (length < natural) {
+    g.gain.setValueAtTime(volume, t0 + length * 0.75);
+    g.gain.linearRampToValueAtTime(0.0001, t0 + length);
+  }
+  source.connect(g).connect(dest);
+  source.start(t0);
+  source.stop(t0 + length + 0.02);
+}
+
 /** Один общий звуковой движок на окно. Браузер разрешает звук только после первого действия. */
 export class Voice {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   enabled = true;
   volume = 0.6;
+  private samples: MeowSample[] = [];
+  private buffers: AudioBuffer[] = [];
+  private loading: Promise<void> | null = null;
+
+  /** `base` — папка с meows.json и записями. */
+  constructor(private base = '/sound/meows/') {}
+
+  /** Загрузить записи мяуканий. Ошибки не страшны: останется синтез. */
+  load(): Promise<void> {
+    this.loading ??= (async () => {
+      const res = await fetch(this.base + 'meows.json');
+      if (!res.ok) return;
+      const list = (await res.json()) as MeowSample[];
+      const ctx = this.context;
+      const decoded = await Promise.all(
+        list.map(async (s) => {
+          try {
+            const data = await (await fetch(this.base + s.file)).arrayBuffer();
+            return { s, buffer: await ctx.decodeAudioData(data) };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      for (const d of decoded) {
+        if (!d) continue;
+        this.samples.push(d.s);
+        this.buffers.push(d.buffer);
+      }
+    })().catch(() => {});
+    return this.loading;
+  }
 
   get context(): AudioContext {
     if (!this.ctx) {
@@ -157,6 +267,12 @@ export class Voice {
 
   meow(opts: MeowOptions = {}): void {
     if (!this.enabled) return;
+    const pick = pickSample(this.samples, opts);
+    if (pick) {
+      const info = this.samples[pick.index]!;
+      playSample(this.context, this.output(), this.buffers[pick.index]!, info, pick.rate, opts);
+      return;
+    }
     const pitch = opts.pitch ?? 560 + Math.random() * 160;
     meow(this.context, this.output(), { ...opts, pitch });
   }
