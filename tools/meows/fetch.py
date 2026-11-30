@@ -46,6 +46,15 @@ CATEGORIES = [
 # Только кошки: без синусоид и без людей, произносящих слово «мяу» (Lingua Libre).
 ABOUT_CATS = re.compile(r"meow|miau|miaou|maull|mjau|mew|purr|ronron|cat|kitten|gat[ao]|katze|chat|мяу|кош|кот", re.I)
 SKIP = re.compile(r"^File:LL-|sine wave", re.I)
+# Поиск Commons отвечает по-разному от раза к разу: эти записи проверены и нужны всегда.
+EXTRA = [
+    "File:Meow of a pleading cat.oga",
+    "File:Maullido de gata hembra joven.ogg",
+    "File:Meow of a Siamese cat - freemaster2.wav",
+    "File:MeowUSA.wav",
+    "File:Socks Clinton meow.wav",
+    "File:Black cat sound begging the foods.flac",
+]
 FREE = re.compile(r"^(cc0|cc-zero|public domain|pd\b|pd-)", re.I)
 MAX_SECONDS = 60
 
@@ -65,7 +74,7 @@ def get(params: dict) -> dict:
 
 
 def titles() -> set[str]:
-    found: set[str] = set()
+    found: set[str] = set(EXTRA)
     for q in QUERIES:
         data = get(
             {
@@ -79,6 +88,7 @@ def titles() -> set[str]:
         hits = [h["title"] for h in data.get("query", {}).get("search", [])]
         print(f"поиск «{q}»: {len(hits)}")
         found.update(hits)
+        time.sleep(1.5)
     for cat in CATEGORIES:
         data = get(
             {
@@ -92,6 +102,7 @@ def titles() -> set[str]:
         hits = [m["title"] for m in data.get("query", {}).get("categorymembers", [])]
         print(f"{cat}: {len(hits)}")
         found.update(hits)
+        time.sleep(1.5)
     return found
 
 
