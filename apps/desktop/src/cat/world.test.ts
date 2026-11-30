@@ -39,6 +39,14 @@ describe('полки из окон', () => {
     ]);
   });
 
+  it('окно под котом не обрезается краем экрана', () => {
+    const boxes = [box('a', -500, 400, 600, 400)];
+    expect(ledgesFrom(boxes, area, 150, 120)).toEqual([]);
+    expect(ledgesFrom(boxes, area, 150, 120, 'a')).toEqual([
+      { id: 'a', y: 400, x0: -500, x1: 100, left: -500 },
+    ]);
+  });
+
   it('узкие куски и края у самого пола не годятся', () => {
     expect(ledgesFrom([box('a', 0, 950, 600, 50)], area, 150, 120)).toEqual([]);
     expect(ledgesFrom([box('a', 0, 400, 100, 300)], area, 150, 120)).toEqual([]);

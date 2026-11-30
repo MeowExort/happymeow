@@ -94,10 +94,7 @@ export class Cat {
     if (this.onFloor() || this.mode === 'held') return;
     const next = follow(ledges, this.surface, this.x);
     if (next) {
-      this.x += next.left - this.surface.left;
-      if (this.flight) {
-        this.flight.x1 += next.left - this.surface.left;
-      }
+      this.shiftX(next.left - this.surface.left);
       // Высоту над краем не трогаем: кот едет вместе с окном и вверх, и вниз.
       this.surface = next;
       return;
@@ -110,6 +107,38 @@ export class Cat {
     this.flight = null;
     this.mode = 'falling';
     this.vy = 0;
+    // Окно утащили за край экрана: падаем у края, а не за ним.
+    const { minX, maxX } = this.floorWalk();
+    this.x = Math.min(maxX, Math.max(minX, this.x));
+  }
+
+  /** Сдвинуть кота и всё, что он задумал, по горизонтали (его везут). */
+  private shiftX(dx: number): void {
+    const shift = (s: Step): Step => (s.moveTo === undefined ? s : { ...s, moveTo: s.moveTo + dx });
+    this.x += dx;
+    if (this.flight) this.flight.x1 += dx;
+    if (this.step) this.step = shift(this.step);
+    this.queue = this.queue.map(shift);
+  }
+
+  /** Окно под котом сдвинулось в точку (x, y): едем с ним, не дожидаясь нового списка полок. */
+  ride(id: string, x: number, y: number): void {
+    if (this.surface.id !== id || this.mode === 'held') return;
+    const s = this.surface;
+    const dx = x - s.left;
+    this.shiftX(dx);
+    this.surface = { ...s, y, x0: s.x0 + dx, x1: s.x1 + dx, left: x };
+  }
+
+  /** Окно кота переехало на другой монитор: место кота на окне пересчитать в новые координаты. */
+  rebase(toX: (x: number) => number, toY: (y: number) => number): void {
+    if (this.onFloor()) return;
+    const s = this.surface;
+    this.shiftX(toX(this.x) - this.x);
+    if (this.flight) {
+      this.flight = { ...this.flight, x0: toX(this.flight.x0), y0: toY(this.flight.y0) };
+    }
+    this.surface = { ...s, y: toY(s.y), x0: toX(s.x0), x1: toX(s.x1), left: toX(s.left) };
   }
 
   /** Половина ширины кота на экране — чтобы не уходить за край. */

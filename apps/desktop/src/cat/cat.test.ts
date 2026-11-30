@@ -39,6 +39,25 @@ describe('кот и окна', () => {
     expect(cat.lift).toBe(0);
   });
 
+  it('едет с окном между опросами и переживает переезд на другой монитор', () => {
+    const cat = new Cat(bounds, seededRng(1), () => 12);
+    cat.setLedges([ledge]);
+    cat.surface = ledge;
+    cat.x = 500;
+    cat.ride('w', -300, 620);
+    expect(cat.x).toBe(-100);
+    expect(cat.groundY()).toBe(620);
+    // Окно кота переехало на монитор слева (шириной 1920).
+    cat.rebase(
+      (x) => x + 1920,
+      (y) => y,
+    );
+    expect(cat.x).toBe(1820);
+    cat.setLedges([{ id: 'w', y: 620, x0: 1620, x1: 2220, left: 1620 }]);
+    expect(cat.x).toBe(1820);
+    expect(cat.mode).toBe('normal');
+  });
+
   it('уходит на соседний монитор', () => {
     const cat = new Cat(
       bounds,

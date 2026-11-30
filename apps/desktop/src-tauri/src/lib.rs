@@ -1,3 +1,4 @@
+mod carrier;
 mod hit;
 mod listen;
 mod media;
@@ -37,6 +38,7 @@ pub fn run() {
             overlay::set_cat_rect,
             overlay::overlay_info,
             overlay::move_overlay,
+            carrier::set_carrier,
             listen::start_listening,
             listen::stop_listening,
             tray::set_tray_state,
@@ -52,6 +54,7 @@ pub fn run() {
             tray::create(app.handle())?;
             overlay::start_cursor_watch(app.handle().clone());
             overlay::start_window_watch(app.handle().clone());
+            carrier::watch(app.handle().clone());
             let handle = app.handle().clone();
             media::watch(move |state| {
                 let _ = handle.emit_to(CAT_WINDOW, "media", state);

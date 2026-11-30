@@ -58,21 +58,24 @@ function subtract(a: number, b: number, cuts: [number, number][]): [number, numb
 /**
  * Полки из окон: верхний край окна, кроме мест, где его закрывают окна выше по слоям.
  * Пропускаем окна, над которыми кот не поместится (развёрнутые на весь экран), и те,
- * чей край почти на полу.
+ * чей край почти на полу. `carrier` — окно, на котором кот сидит сейчас.
  */
 export function ledgesFrom(
   boxes: WindowBox[],
   area: Area,
   catHeight: number,
   catWidth: number,
+  carrier?: string,
 ): Surface[] {
   const out: Surface[] = [];
   boxes.forEach((box, i) => {
     const y = box.y;
     if (y - catHeight * 0.9 < area.topY) return;
     if (y > area.floorY - catHeight * 0.6) return;
-    const a = Math.max(box.x, area.minX);
-    const b = Math.min(box.x + box.width, area.maxX);
+    // Окно под котом за край экрана не обрезаем: кот уедет с ним на соседний монитор.
+    const riding = box.id === carrier;
+    const a = riding ? box.x : Math.max(box.x, area.minX);
+    const b = riding ? box.x + box.width : Math.min(box.x + box.width, area.maxX);
     if (b - a < catWidth) return;
     // Окна выше по слоям, которые закрывают край или место над ним, где сидит кот.
     const cuts: [number, number][] = boxes

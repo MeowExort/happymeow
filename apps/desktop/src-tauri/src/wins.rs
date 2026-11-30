@@ -25,6 +25,8 @@ fn keep(r: &WinRect) -> bool {
     r.width >= MIN_SIZE && r.height >= MIN_SIZE / 2.0
 }
 
+#[cfg(windows)]
+pub use platform::rect_of;
 pub use platform::{list, UNITS_ARE_POINTS};
 
 #[cfg(target_os = "windows")]
@@ -91,28 +93,34 @@ mod platform {
         if SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
             return 1;
         }
-        let mut r: RECT = std::mem::zeroed();
-        let got = DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
-            &mut r as *mut RECT as *mut _,
-            size_of::<RECT>() as u32,
-        ) == 0
-            || GetWindowRect(hwnd, &mut r) != 0;
-        if !got {
+        let Some(rect) = rect_of(hwnd) else {
             return 1;
-        }
-        let rect = WinRect {
-            id: format!("{:x}", hwnd as usize),
-            x: r.left as f64,
-            y: r.top as f64,
-            width: (r.right - r.left) as f64,
-            height: (r.bottom - r.top) as f64,
         };
         if keep(&rect) {
             ctx.out.push(rect);
         }
         1
+    }
+
+    /// Видимая рамка окна (без тени).
+    pub fn rect_of(hwnd: HWND) -> Option<WinRect> {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        let got = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                &mut r as *mut RECT as *mut _,
+                size_of::<RECT>() as u32,
+            ) == 0
+                || GetWindowRect(hwnd, &mut r) != 0
+        };
+        got.then(|| WinRect {
+            id: format!("{:x}", hwnd as usize),
+            x: r.left as f64,
+            y: r.top as f64,
+            width: (r.right - r.left) as f64,
+            height: (r.bottom - r.top) as f64,
+        })
     }
 
     pub fn list() -> Vec<WinRect> {

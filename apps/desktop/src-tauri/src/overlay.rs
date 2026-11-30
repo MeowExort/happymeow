@@ -46,6 +46,9 @@ pub struct OverlayInfo {
     pub min_x: f64,
     pub max_x: f64,
     pub scale_factor: f64,
+    /// Начало экрана в физических пикселях рабочего стола.
+    pub origin_x: f64,
+    pub origin_y: f64,
     /// Есть ли соседний монитор слева и справа: туда кот может уйти.
     pub has_left: bool,
     pub has_right: bool,
@@ -104,6 +107,8 @@ fn info_for(list: &[Monitor], areas: &[Area], i: usize) -> OverlayInfo {
         min_x: to_logical((work.position.x - pos.x) as f64),
         max_x: to_logical((work.position.x + work.size.width as i32 - pos.x) as f64),
         scale_factor: scale,
+        origin_x: pos.x as f64,
+        origin_y: pos.y as f64,
         has_left: neighbor(areas, i, Side::Left).is_some(),
         has_right: neighbor(areas, i, Side::Right).is_some(),
     }
@@ -127,12 +132,18 @@ pub enum MoveTarget {
     Right,
     /// На монитор, где сейчас курсор.
     Cursor,
+    /// На монитор, где точка `point`.
+    Point,
 }
 
 /// Переносит окно кота на соседний монитор или туда, где курсор.
 /// Возвращает сведения о новом экране, или None, если переезжать некуда.
 #[tauri::command]
-pub fn move_overlay(app: AppHandle, target: MoveTarget) -> Result<Option<OverlayInfo>, String> {
+pub fn move_overlay(
+    app: AppHandle,
+    target: MoveTarget,
+    point: Option<(f64, f64)>,
+) -> Result<Option<OverlayInfo>, String> {
     let window = app.get_webview_window(CAT_WINDOW).ok_or("нет окна кота")?;
     let (list, areas) = monitors(&app).map_err(|e| e.to_string())?;
     let Some(cur) = current_index(&app, &areas, &list) else {
@@ -145,6 +156,7 @@ pub fn move_overlay(app: AppHandle, target: MoveTarget) -> Result<Option<Overlay
             .cursor_position()
             .ok()
             .and_then(|p| at_point(&areas, p.x, p.y)),
+        MoveTarget::Point => point.and_then(|(x, y)| at_point(&areas, x, y)),
     };
     let Some(next) = next.filter(|n| *n != cur) else {
         return Ok(None);
@@ -238,20 +250,21 @@ pub fn start_cursor_watch(app: AppHandle) {
     });
 }
 
-/// Окно другой программы в логических пикселях окна кота.
+/// Окна других программ в физических пикселях рабочего стола и начало окна кота: в пиксели окна
+/// кота их переводит фронтенд. Так список не устаревает, когда окно кота переезжает.
 #[derive(Serialize, Clone, PartialEq, Debug)]
-struct WindowBox {
-    id: String,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+#[serde(rename_all = "camelCase")]
+struct WindowsEvent {
+    origin_x: f64,
+    origin_y: f64,
+    boxes: Vec<crate::wins::WinRect>,
 }
 
 /// Раз в 250 мс сообщает фронтенду, где лежат окна других программ (если что-то изменилось).
+/// За окном под котом на Windows следит ещё carrier.rs: без опроса и чаще.
 pub fn start_window_watch(app: AppHandle) {
     thread::spawn(move || {
-        let mut last: Vec<WindowBox> = Vec::new();
+        let mut last: Option<WindowsEvent> = None;
         // Пока окна двигаются, смотрим часто (кот едет плавно), в покое — редко.
         let mut busy_until = std::time::Instant::now();
         loop {
@@ -263,28 +276,30 @@ pub fn start_window_watch(app: AppHandle) {
             let (Ok(origin), Ok(scale)) = (window.inner_position(), window.scale_factor()) else {
                 continue;
             };
-            let boxes: Vec<WindowBox> = crate::wins::list()
-                .into_iter()
-                .map(|w| {
-                    // На macOS координаты окон уже в точках: переводим в точки и начало окна кота.
-                    let (k, ox, oy) = if crate::wins::UNITS_ARE_POINTS {
-                        (1.0, origin.x as f64 / scale, origin.y as f64 / scale)
-                    } else {
-                        (scale, origin.x as f64, origin.y as f64)
-                    };
-                    WindowBox {
+            // На macOS координаты окон в точках: приводим к пикселям окна кота.
+            let k = if crate::wins::UNITS_ARE_POINTS {
+                scale
+            } else {
+                1.0
+            };
+            let event = WindowsEvent {
+                origin_x: origin.x as f64,
+                origin_y: origin.y as f64,
+                boxes: crate::wins::list()
+                    .into_iter()
+                    .map(|w| crate::wins::WinRect {
+                        x: w.x * k,
+                        y: w.y * k,
+                        width: w.width * k,
+                        height: w.height * k,
                         id: w.id,
-                        x: (w.x - ox) / k,
-                        y: (w.y - oy) / k,
-                        width: w.width / k,
-                        height: w.height / k,
-                    }
-                })
-                .collect();
-            if boxes != last {
+                    })
+                    .collect(),
+            };
+            if last.as_ref() != Some(&event) {
                 busy_until = std::time::Instant::now() + Duration::from_millis(1500);
-                let _ = window.emit_to(CAT_WINDOW, "windows", &boxes);
-                last = boxes;
+                let _ = window.emit_to(CAT_WINDOW, "windows", &event);
+                last = Some(event);
             }
         }
     });

@@ -28,6 +28,10 @@ interface OverlayInfo {
   topY: number;
   minX: number;
   maxX: number;
+  /** Начало экрана в физических пикселях рабочего стола и масштаб. */
+  originX?: number;
+  originY?: number;
+  scaleFactor?: number;
   hasLeft?: boolean;
   hasRight?: boolean;
 }
@@ -59,6 +63,20 @@ function boundsFrom(info: OverlayInfo): Bounds {
 
 /** Новый экран (переехали на другой монитор или поменялось разрешение). */
 function applyInfo(info: OverlayInfo): void {
+  const old = screen;
+  const next: ScreenPlace = {
+    x: info.originX ?? 0,
+    y: info.originY ?? 0,
+    scale: info.scaleFactor ?? 1,
+    width: info.width,
+  };
+  screen = next;
+  if (old && (old.x !== next.x || old.y !== next.y || old.scale !== next.scale)) {
+    cat.rebase(
+      (x) => (x * old.scale + old.x - next.x) / next.scale,
+      (y) => (y * old.scale + old.y - next.y) / next.scale,
+    );
+  }
   cat.setBounds(boundsFrom(info));
   cat.exits = [
     ...(info.hasLeft ? ['left' as const] : []),
@@ -69,8 +87,60 @@ function applyInfo(info: OverlayInfo): void {
 
 // ---- Окна других программ: по их верхнему краю кот может ходить ----
 let windowBoxes: WindowBox[] = [];
+/** Окна в физических пикселях рабочего стола, как их прислало приложение (сверху вниз). */
+let rawBoxes: WindowBox[] = [];
+/** Экран, на котором окно кота: начало в физических пикселях, масштаб и ширина. */
+interface ScreenPlace {
+  x: number;
+  y: number;
+  scale: number;
+  width: number;
+}
+let screen: ScreenPlace | null = null;
+/** Последнее сообщение о сдвиге окна под котом: оно свежее общего списка. */
+let carrierBox: { box: WindowBox; at: number } | null = null;
+
+function toScreen(b: WindowBox): WindowBox {
+  const s = screen;
+  if (!s) return b;
+  return {
+    id: b.id,
+    x: (b.x - s.x) / s.scale,
+    y: (b.y - s.y) / s.scale,
+    width: b.width / s.scale,
+    height: b.height / s.scale,
+  };
+}
+
 function updateLedges(): void {
-  cat.setLedges(ledgesFrom(windowBoxes, cat.bounds, cat.height, cat.halfWidth() * 1.2));
+  if (inTauri) {
+    const fresh = carrierBox && performance.now() - carrierBox.at < 150 ? carrierBox.box : null;
+    windowBoxes = rawBoxes.map((b) => toScreen(fresh?.id === b.id ? fresh : b));
+  }
+  setLedges(inTauri);
+}
+
+/** `riding`: окно под котом не обрезать краем экрана, чтобы кот уехал с ним на другой монитор. */
+function setLedges(riding: boolean): void {
+  const carrier = riding && !cat.onFloor() ? cat.surface.id : undefined;
+  cat.setLedges(ledgesFrom(windowBoxes, cat.bounds, cat.height, cat.halfWidth() * 1.2, carrier));
+}
+
+/** Кот заехал на окне за край экрана: переносим окно кота на тот монитор, где он теперь. */
+function followCarrier(): void {
+  const s = screen;
+  if (!inTauri || !s || movingMonitor || cat.onFloor() || cat.mode !== 'normal') return;
+  const outside = () => cat.x < 0 || cat.x >= (screen?.width ?? Infinity);
+  if (!outside()) return;
+  movingMonitor = true;
+  const point = [cat.x * s.scale + s.x, cat.groundY() * s.scale + s.y];
+  invoke<OverlayInfo | null>('move_overlay', { target: 'point', point })
+    .then((info) => {
+      if (info) applyInfo(info);
+      else if (!cat.onFloor() && outside()) setLedges(false); // Монитора там нет: кот падает.
+    })
+    .catch(() => {})
+    .finally(() => (movingMonitor = false));
 }
 
 function resizeCanvas(): void {
@@ -80,6 +150,7 @@ function resizeCanvas(): void {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+let movingMonitor = false;
 let settings: AppSettings = loadSettings();
 let sync: SyncHandle | null = null;
 const voice = new Voice();
@@ -244,7 +315,6 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 
-let movingMonitor = false;
 async function followCursorMonitor(): Promise<boolean> {
   if (movingMonitor) return false;
   movingMonitor = true;
@@ -424,9 +494,20 @@ if (inTauri) {
   await listen<MediaState>('media', (e) => {
     media = e.payload;
   });
-  await listen<WindowBox[]>('windows', (e) => {
-    windowBoxes = e.payload;
+  await listen<{ originX: number; originY: number; boxes: WindowBox[] }>('windows', (e) => {
+    const { originX, originY, boxes } = e.payload;
+    // Система могла поставить окно чуть не в угол экрана (панели). Большая разница — значит,
+    // окно кота как раз переезжает, и это начало уже устарело.
+    if (screen && Math.abs(originX - screen.x) < 100 && Math.abs(originY - screen.y) < 100) {
+      screen = { ...screen, x: originX, y: originY };
+    }
+    rawBoxes = boxes;
     updateLedges();
+  });
+  await listen<WindowBox>('carrier', (e) => {
+    carrierBox = { box: e.payload, at: performance.now() };
+    const b = toScreen(e.payload);
+    cat.ride(b.id, b.x, b.y);
   });
 }
 
@@ -435,10 +516,21 @@ applySettings(settings);
 applyInfo(firstInfo);
 void startAccount();
 
+/** Говорим приложению, за каким окном следить: на нём сидит кот. */
+let carrierSent: string | null = null;
+function sendCarrier(): void {
+  const id = cat.onFloor() ? null : cat.surface.id;
+  if (!inTauri || id === carrierSent) return;
+  carrierSent = id;
+  void invoke('set_carrier', { id });
+}
+
 let lastTime = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
+  followCarrier();
+  sendCarrier();
   cat.update(now, dt);
   reactToCursor(now);
   g.clearRect(0, 0, window.innerWidth, window.innerHeight);
