@@ -1,5 +1,6 @@
 //! Системный звук для подпевания, без микрофона: кот слышит то, что играет компьютер.
-//!  - Windows: WASAPI loopback (через cpal), разрешений не нужно.
+//!  - Windows: WASAPI loopback, разрешений не нужно. Сначала без звука самого Хэппи
+//!    (loopback.rs), на старых Windows — весь звук устройства (через cpal).
 //!  - macOS 13+: ScreenCaptureKit; система один раз спросит разрешение
 //!    «Запись экрана и системного звука».
 //!  - Linux: монитор звуковой карты PulseAudio/PipeWire.
@@ -51,14 +52,23 @@ impl Mixer {
 /// Куда отдаём звук: в окно кота.
 pub struct Sink {
     mixer: Mixer,
-    channel: Channel<InvokeResponseBody>,
+    channel: Option<Channel<InvokeResponseBody>>,
 }
 
 impl Sink {
     fn new(channel: Channel<InvokeResponseBody>) -> Self {
         Self {
             mixer: Mixer::default(),
-            channel,
+            channel: Some(channel),
+        }
+    }
+
+    /// Приёмник, который всё выбрасывает.
+    #[allow(dead_code)]
+    fn silent() -> Self {
+        Self {
+            mixer: Mixer::default(),
+            channel: None,
         }
     }
 
@@ -71,7 +81,9 @@ impl Sink {
     fn push(&mut self, data: &[f32], channels: usize) {
         let channel = &self.channel;
         self.mixer.push(data, channels, |bytes| {
-            let _ = channel.send(InvokeResponseBody::Raw(bytes));
+            if let Some(channel) = channel {
+                let _ = channel.send(InvokeResponseBody::Raw(bytes));
+            }
         });
     }
 }
@@ -97,19 +109,34 @@ impl Drop for Handle {
 #[derive(Default)]
 pub struct Listening(Mutex<Option<Handle>>);
 
-/// Начать слушать системный звук. Ошибка — понятный человеку текст.
+/// Начать слушать системный звук. Возвращает, слышно ли в нём самого кота (тогда, пока он
+/// мяукает, фронтенд не слушает). Ошибка — понятный человеку текст.
 #[tauri::command]
 pub async fn start_listening(
     state: State<'_, Listening>,
     on_audio: Channel<InvokeResponseBody>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     stop(&state);
     let sink = Sink::new(on_audio);
-    let handle = tauri::async_runtime::spawn_blocking(move || backend::start(sink))
+    let (handle, hears_self) = tauri::async_runtime::spawn_blocking(move || start(sink))
         .await
         .map_err(|e| e.to_string())??;
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
-    Ok(())
+    Ok(hears_self)
+}
+
+fn start(sink: Sink) -> Result<(Handle, bool), String> {
+    #[cfg(windows)]
+    let sink = match loopback::start(sink) {
+        Ok(handle) => return Ok((handle, false)),
+        Err((e, sink)) => {
+            eprintln!("захват без собственного звука недоступен: {e}");
+            sink
+        }
+    };
+    // На macOS ScreenCaptureKit тоже исключает наш звук, но через потомков WebKit это не
+    // проверено, поэтому там считаем, что себя слышно.
+    backend::start(sink).map(|handle| (handle, true))
 }
 
 #[tauri::command]
@@ -121,6 +148,10 @@ fn stop(state: &Listening) {
     let old = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(old);
 }
+
+#[cfg(windows)]
+#[path = "loopback.rs"]
+mod loopback;
 
 #[cfg(windows)]
 mod backend {
