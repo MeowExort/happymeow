@@ -20,7 +20,7 @@ describe('кот и окна', () => {
     cat.dragTo(500, 300);
     cat.release();
     expect(cat.surface.id).toBe('w');
-    let t = run(cat, 0, 2000);
+    const t = run(cat, 0, 2000);
     expect(cat.lift).toBe(0);
     expect(cat.groundY()).toBe(600);
 
@@ -33,7 +33,7 @@ describe('кот и окна', () => {
     // Окно закрыли — падает на пол.
     cat.setLedges([]);
     expect(cat.mode).toBe('falling');
-    t = run(cat, t, 2000);
+    run(cat, t, 2000);
     expect(cat.surface.id).toBe('floor');
     expect(cat.lift).toBe(0);
   });
