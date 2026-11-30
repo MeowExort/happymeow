@@ -60,16 +60,25 @@ MAX_SECONDS = 60
 
 
 def get(params: dict) -> dict:
-    params = {**params, "format": "json", "formatversion": "2"}
+    params = {**params, "format": "json", "formatversion": "2", "maxlag": "5"}
     url = API + "?" + urllib.parse.urlencode(params)
-    for attempt in range(4):
+    for attempt in range(8):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
             with urllib.request.urlopen(req, timeout=30) as r:
-                return json.load(r)
+                data = json.load(r)
+            if "error" not in data:
+                return data
+            print(f"  ошибка API: {data['error'].get('code')}")
+            wait = 10 * (attempt + 1)
+        except urllib.error.HTTPError as e:
+            wait = int(e.headers.get("Retry-After") or 0) or 15 * (attempt + 1)
+            print(f"  HTTP {e.code}, ждём {wait} с")
         except Exception as e:  # noqa: BLE001
+            wait = 5 * (attempt + 1)
             print(f"  повтор ({e})")
-            time.sleep(2 + attempt * 3)
+        time.sleep(wait)
+    print("  запрос так и не прошёл")
     return {}
 
 
@@ -161,11 +170,13 @@ def download(url: str) -> bytes | None:
 def main() -> None:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "assets/source/meows")
     (out / "files").mkdir(parents=True, exist_ok=True)
-    names = sorted(titles())
+    # Проверенные записи — первыми и отдельным запросом, чтобы точно попали.
+    names = EXTRA + sorted(titles() - set(EXTRA))
     print(f"всего найдено: {len(names)}")
     items: list[dict] = []
-    for i in range(0, len(names), 40):
-        items += info(names[i : i + 40])
+    for i in range(0, len(names), 20):
+        items += info(names[i : i + 20])
+        time.sleep(2)
     for it in items:
         it["free"] = bool(FREE.match(it["license"] or ""))
         audio = it["mediatype"] == "AUDIO" or (it["mime"] or "").startswith("audio/") or (
