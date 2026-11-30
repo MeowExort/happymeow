@@ -126,6 +126,7 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     .inner_size(440.0, 600.0)
     .resizable(true)
     .center()
+    .additional_browser_args(crate::BROWSER_ARGS)
     .build()?;
     Ok(())
 }

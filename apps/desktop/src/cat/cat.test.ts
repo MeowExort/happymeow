@@ -29,6 +29,7 @@ describe('кот и окна', () => {
     cat.setLedges([{ ...ledge, x0: 400, x1: 1000, left: 400, y: 550 }]);
     expect(cat.x).toBeCloseTo(x + 100);
     expect(cat.groundY()).toBe(550);
+    expect(cat.lift).toBe(0);
 
     // Окно закрыли — падает на пол.
     cat.setLedges([]);

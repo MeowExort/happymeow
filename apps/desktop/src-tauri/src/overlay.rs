@@ -166,6 +166,7 @@ pub fn create_cat_window(app: &AppHandle) -> tauri::Result<()> {
         .focused(false)
         .visible(false)
         .inner_size(1280.0, 800.0)
+        .additional_browser_args(crate::BROWSER_ARGS)
         .build()?;
     let monitor = app
         .primary_monitor()?
@@ -251,8 +252,11 @@ struct WindowBox {
 pub fn start_window_watch(app: AppHandle) {
     thread::spawn(move || {
         let mut last: Vec<WindowBox> = Vec::new();
+        // Пока окна двигаются, смотрим часто (кот едет плавно), в покое — редко.
+        let mut busy_until = std::time::Instant::now();
         loop {
-            thread::sleep(Duration::from_millis(250));
+            let busy = std::time::Instant::now() < busy_until;
+            thread::sleep(Duration::from_millis(if busy { 33 } else { 250 }));
             let Some(window) = app.get_webview_window(CAT_WINDOW) else {
                 continue;
             };
@@ -278,6 +282,7 @@ pub fn start_window_watch(app: AppHandle) {
                 })
                 .collect();
             if boxes != last {
+                busy_until = std::time::Instant::now() + Duration::from_millis(1500);
                 let _ = window.emit_to(CAT_WINDOW, "windows", &boxes);
                 last = boxes;
             }

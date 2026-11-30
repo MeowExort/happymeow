@@ -1,0 +1,112 @@
+/**
+ * Разбор системного звука, который присылает приложение (src-tauri/src/listen.rs).
+ * Работает прямо на отсчётах, без звукового движка браузера: тот до первого клика по окну
+ * может стоять на паузе, и тогда кот ничего бы не услышал.
+ */
+import {
+  detectPitch,
+  OnsetDetector,
+  spectralFlux,
+  spectrumDb,
+  TempoTracker,
+  type Tempo,
+} from './analysis';
+
+const FRAME = 2048;
+const HOP = 1024;
+/** Мелодия и ударные живут примерно до 5 кГц. */
+const BAND_HZ = 5000;
+
+export interface HeardNote {
+  /** Сила начала ноты 0..1. */
+  strength: number;
+  /** Высота, Гц, если удалось расслышать. */
+  pitch: number | null;
+  /** Когда (performance.now()). */
+  time: number;
+}
+
+export class PcmAnalyser {
+  private rate = 0;
+  private buf = new Float32Array(0);
+  private prev: Float32Array | null = null;
+  private detector = new OnsetDetector();
+  private tracker: TempoTracker | null = null;
+  /** Время первого необработанного отсчёта буфера. */
+  private clock = 0;
+  private tempoCache: { at: number; value: Tempo | null } = { at: 0, value: null };
+  /** Громкость (RMS) последних кадров, сглаженная. */
+  level = 0;
+
+  constructor(private onNote: (note: HeardNote) => void) {}
+
+  /** Кусок от приложения: частота (u32) и отсчёты f32. */
+  pushChunk(chunk: ArrayBuffer, now = performance.now()): void {
+    if (chunk.byteLength <= 4) return;
+    const rate = new DataView(chunk).getUint32(0, true);
+    const samples = new Float32Array(chunk.slice(4));
+    this.push(rate, samples, now);
+  }
+
+  push(rate: number, samples: Float32Array, now: number): void {
+    if (rate !== this.rate) {
+      this.rate = rate;
+      this.buf = new Float32Array(0);
+      this.prev = null;
+      this.tracker = new TempoTracker((HOP / rate) * 1000);
+    }
+    const ms = (n: number) => (n / this.rate) * 1000;
+    // Часы звука: конец куска — «сейчас». Если сильно разошлись (была пауза), выравниваем.
+    const expected = now - ms(this.buf.length + samples.length);
+    if (Math.abs(this.clock - expected) > 300) this.clock = expected;
+    const joined = new Float32Array(this.buf.length + samples.length);
+    joined.set(this.buf);
+    joined.set(samples, this.buf.length);
+    let offset = 0;
+    while (joined.length - offset >= FRAME) {
+      this.frame(joined.subarray(offset, offset + FRAME), this.clock + ms(offset + FRAME));
+      offset += HOP;
+    }
+    this.clock += ms(offset);
+    this.buf = joined.slice(offset);
+  }
+
+  private frame(frame: Float32Array, time: number): void {
+    let energy = 0;
+    for (let i = 0; i < frame.length; i++) energy += frame[i]! * frame[i]!;
+    const rms = Math.sqrt(energy / frame.length);
+    this.level = this.level * 0.8 + rms * 0.2;
+    const bins = Math.min(FRAME / 2, Math.floor((BAND_HZ / this.rate) * FRAME));
+    const spectrum = spectrumDb(frame, bins);
+    const flux = this.prev ? spectralFlux(this.prev, spectrum) : 0;
+    this.prev = spectrum;
+    this.tracker?.push(flux, time);
+    const strength = this.detector.push(flux, time);
+    if (strength !== null && rms > 0.003) {
+      this.onNote({ strength, pitch: detectPitch(frame, this.rate), time });
+    }
+  }
+
+  /** Темп и момент доли, пересчитываем не чаще двух раз в секунду. */
+  tempo(now = performance.now()): Tempo | null {
+    if (now - this.tempoCache.at > 500) {
+      this.tempoCache = { at: now, value: this.tracker?.estimate() ?? null };
+    }
+    return this.tempoCache.value;
+  }
+
+  /** Не слышать себя, пока кот мяукает. */
+  mute(untilMs: number): void {
+    this.detector.mute(untilMs);
+  }
+
+  reset(): void {
+    this.rate = 0;
+    this.buf = new Float32Array(0);
+    this.prev = null;
+    this.detector = new OnsetDetector();
+    this.tracker = null;
+    this.level = 0;
+    this.tempoCache = { at: 0, value: null };
+  }
+}

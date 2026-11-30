@@ -102,3 +102,25 @@ details {
   gap: 8px;
   margin-top: 6px;
 }
+
+.hearing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.meter {
+  flex: 0 0 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.25);
+  overflow: hidden;
+}
+
+#sing-meter {
+  height: 100%;
+  width: 0;
+  background: #6cbf6c;
+  transition: width 0.15s linear;
+}

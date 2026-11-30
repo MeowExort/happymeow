@@ -12,6 +12,12 @@ pub const CAT_WINDOW: &str = "cat";
 /// Окно настроек и входа в аккаунт.
 pub const SETTINGS_WINDOW: &str = "settings";
 
+/// Параметры WebView2 (только Windows) — одинаковые для всех окон, иначе второе окно не
+/// создастся. Стандартные параметры Tauri плюс звук без клика: кот должен мяукать под
+/// музыку сразу после запуска.
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()

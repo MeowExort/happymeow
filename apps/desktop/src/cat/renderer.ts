@@ -10,10 +10,23 @@ export interface Effects {
   bounce: number;
   /** Ноты, вылетающие при пении. */
   notes: { x: number; y: number; age: number; glyph: string }[];
+  /** Покачивание в такт: 1 в момент доли, затухает к следующей. */
+  beat: number;
+  /** Куда наклоняться на этой доле: -1 влево, 1 вправо. */
+  beatSide: number;
+  /** Длина доли, мс: за это время покачивание затухает. */
+  beatPeriod: number;
 }
 
 export function createEffects(): Effects {
-  return { bounce: 0, notes: [] };
+  return { bounce: 0, notes: [], beat: 0, beatSide: 1, beatPeriod: 500 };
+}
+
+/** Доля такта: кот наклоняется в другую сторону и кивает. */
+export function onBeat(fx: Effects, period: number): void {
+  fx.beat = 1;
+  fx.beatSide = -fx.beatSide;
+  fx.beatPeriod = Math.max(250, Math.min(1000, period));
 }
 
 /** Рисует кота и эффекты. Возвращает, где он нарисован. */
@@ -33,6 +46,11 @@ export function drawCat(
   fx.bounce = Math.max(0, fx.bounce - dt * 4);
   const squash = 1 - 0.06 * Math.sin(fx.bounce * Math.PI);
   const stretch = 1 + 0.08 * Math.sin(fx.bounce * Math.PI);
+  // Качание в такт: быстрый наклон на доле и плавный возврат; заодно лёгкий кивок.
+  fx.beat = Math.max(0, fx.beat - (dt * 1000) / fx.beatPeriod);
+  const sway = cat.pose === 'sit' || cat.pose === 'loaf' ? fx.beat * fx.beat : 0;
+  const tilt = fx.beatSide * 0.07 * sway;
+  const nod = 1 - 0.035 * sway;
 
   let rect: DrawResult['rect'];
   if (sprite) {
@@ -44,7 +62,8 @@ export function drawCat(
     const h = meta.cellHeight * k;
     g.save();
     g.translate(cat.x, floorY);
-    g.scale(cat.facing * squash, stretch);
+    g.rotate(tilt);
+    g.scale(cat.facing * squash, stretch * nod);
     g.drawImage(
       image,
       frame.x,

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { emitTo } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import type { AppSettings, PublicUser } from '@happymeow/shared';
 import {
@@ -60,6 +60,25 @@ showSingError();
 window.addEventListener('storage', (e) => {
   if (e.key === SING_ERROR_KEY) showSingError();
 });
+// Индикатор: доходит ли до кота звук компьютера и слышен ли ритм.
+const meter = $('#sing-meter');
+const status = $('#sing-status');
+if (inTauri) {
+  void listen<{ level: number; bpm: number | null }>('sing-level', (e) => {
+    const { level, bpm } = e.payload;
+    // Громкость в децибелах от −60 до 0 — на всю ширину полоски.
+    const db = 20 * Math.log10(Math.max(level, 1e-6));
+    meter.style.width = `${Math.max(0, Math.min(100, ((db + 60) / 60) * 100))}%`;
+    const on = $<HTMLInputElement>('input[name="sing"]').checked;
+    status.textContent = !on
+      ? 'Хэппи пока не слушает'
+      : level < 0.004
+        ? 'Тишина: включите музыку'
+        : bpm
+          ? `Хэппи слышит музыку, темп ~${bpm} уд/мин`
+          : 'Хэппи слышит звук';
+  });
+}
 $<HTMLInputElement>('input[name="sing"]').addEventListener('change', () => {
   try {
     localStorage.removeItem(SING_ERROR_KEY);

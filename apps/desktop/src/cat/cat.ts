@@ -98,7 +98,7 @@ export class Cat {
       if (this.flight) {
         this.flight.x1 += next.left - this.surface.left;
       }
-      this.lift += next.y - this.surface.y;
+      // Высоту над краем не трогаем: кот едет вместе с окном и вверх, и вниз.
       this.surface = next;
       return;
     }

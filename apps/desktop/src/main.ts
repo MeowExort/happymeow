@@ -6,10 +6,10 @@
  * Tauri берутся размеры окна и события мыши страницы. Так удобно отлаживать.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import type { AppSettings } from '@happymeow/shared';
 import { Cat, type Bounds } from './cat/cat';
-import { createEffects, drawCat, type DrawResult } from './cat/renderer';
+import { createEffects, drawCat, onBeat, type DrawResult } from './cat/renderer';
 import { loadSprites, pickSize } from './cat/sprites';
 import { ledgesFrom, type WindowBox } from './cat/world';
 import { Voice } from './sound/meow';
@@ -137,6 +137,13 @@ const singer = new Singer(voice, {
         glyph: Math.random() < 0.5 ? '♪' : '♫',
       });
     }
+  },
+  onBeat: (_index, period) => {
+    if (cat.pose === 'sit' || cat.pose === 'loaf') onBeat(fx, period);
+  },
+  // Индикатор в настройках: слышит ли кот звук и какой темп.
+  onLevel: (level, bpm) => {
+    if (inTauri) void emitTo('settings', 'sing-level', { level, bpm }).catch(() => {});
   },
   // Не вышло слушать звук (например, нет разрешения на macOS): выключаем подпевание
   // на этом компьютере и показываем причину в настройках.
