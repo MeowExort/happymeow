@@ -123,7 +123,15 @@ export class Singer {
     this.pcm = pcm;
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = (chunk) => {
-      if (this.pcm === pcm) pcm.pushChunk(chunk);
+      if (this.pcm !== pcm) return;
+      try {
+        pcm.pushChunk(chunk);
+      } catch (e) {
+        // Иначе в настройках была бы вечная «Тишина» без объяснений.
+        this.stop();
+        this.enabled = false;
+        this.events.onError?.(`Не удалось разобрать звук компьютера: ${String(e)}`);
+      }
     };
     this.listening = true;
     try {

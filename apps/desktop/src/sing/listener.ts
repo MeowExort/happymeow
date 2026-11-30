@@ -41,7 +41,9 @@ export class PcmAnalyser {
   constructor(private onNote: (note: HeardNote) => void) {}
 
   /** Кусок от приложения: частота (u32) и отсчёты f32. */
-  pushChunk(chunk: ArrayBuffer, now = performance.now()): void {
+  pushChunk(data: ArrayBuffer | number[], now = performance.now()): void {
+    // Если прямой канал Tauri недоступен, он присылает байты обычным массивом чисел.
+    const chunk = Array.isArray(data) ? new Uint8Array(data).buffer : data;
     if (chunk.byteLength <= 4) return;
     const rate = new DataView(chunk).getUint32(0, true);
     const samples = new Float32Array(chunk.slice(4));
