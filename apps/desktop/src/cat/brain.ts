@@ -10,8 +10,12 @@
  *   sit ──get_up──▶ walk ──get_up (назад)──▶ sit
  *   sit ──stretch──▶ (потянулся) ──stretch (назад)──▶ sit
  *   sit ──groom / jump / idle──▶ sit
+ *
+ * Прыжок (jump) бывает и перелётом: на окно, с окна вниз. Из ходьбы можно уйти за край
+ * экрана на соседний монитор.
  */
 import type { AnimationName, CatPose } from '@happymeow/shared';
+import type { Climb } from './world';
 
 export type Rng = () => number;
 
@@ -26,6 +30,10 @@ export interface Step {
   /** Куда идти по горизонтали (логические пиксели) и как быстро. */
   moveTo?: number;
   gait?: 'walk' | 'run';
+  /** Прыжок на другую поверхность: номер окна (или 'floor') и куда приземлиться по x. */
+  leap?: { id: string; x: number };
+  /** Уйти за край экрана на соседний монитор. */
+  exit?: 'left' | 'right';
   /** Поза, в которой кот окажется после шага. */
   endPose: CatPose;
 }
@@ -40,6 +48,12 @@ export interface BrainContext {
   minX: number;
   maxX: number;
   rng: Rng;
+  /** Куда можно запрыгнуть отсюда (окна повыше). */
+  climbs?: Climb[];
+  /** Кот на окне: куда спрыгнуть (поверхность под ним). */
+  below?: Climb;
+  /** Есть ли соседние мониторы, куда можно уйти (только с пола). */
+  exits?: ('left' | 'right')[];
 }
 
 /** Ночь, когда коты устраивают тыгыдык. */
@@ -97,6 +111,9 @@ export function plan(ctx: BrainContext): Step[] {
 function fromSit(ctx: BrainContext): Step[] {
   const { rng, hour, quiet } = ctx;
   const sleepy = isSleepyTime(hour) || quiet;
+  const climbs = ctx.climbs ?? [];
+  const exits = ctx.exits ?? [];
+  const onLedge = !!ctx.below;
   const choice = pick(rng, {
     idle: 30,
     groom: 12,
@@ -104,9 +121,26 @@ function fromSit(ctx: BrainContext): Step[] {
     nap: sleepy ? 40 : 12,
     walk: quiet ? 5 : 22,
     stretch: 6,
-    zoomies: !quiet && isZoomiesTime(hour) ? 30 : quiet ? 0 : 2,
+    // Тыгыдык на окне не устраиваем: слишком тесно.
+    zoomies: onLedge ? 0 : !quiet && isZoomiesTime(hour) ? 30 : quiet ? 0 : 2,
+    climb: climbs.length ? (quiet ? 3 : 10) : 0,
+    descend: onLedge ? 8 : 0,
+    explore: exits.length && !onLedge && !quiet ? 3 : 0,
   });
   switch (choice) {
+    case 'climb': {
+      const target = climbs[Math.floor(rng() * climbs.length)]!;
+      return leapTo(ctx.x, target);
+    }
+    case 'descend': {
+      const below = ctx.below!;
+      return [{ anim: 'jump', leap: below, endPose: 'sit' }];
+    }
+    case 'explore': {
+      const side = exits[Math.floor(rng() * exits.length)]!;
+      const edge = side === 'right' ? ctx.maxX + 400 : ctx.minX - 400;
+      return [getUp, { anim: 'walk', moveTo: edge, gait: 'walk', exit: side, endPose: 'walk' }];
+    }
     case 'idle':
       return [{ anim: 'idle', durationMs: between(rng, 4000, 12000), endPose: 'sit' }];
     case 'groom':
@@ -179,6 +213,30 @@ export function wakeUp(rng: Rng): Step[] {
     );
   }
   return steps;
+}
+
+/** Подойти под окно (если далеко) и запрыгнуть на него. */
+export function leapTo(x: number, target: Climb): Step[] {
+  const steps: Step[] = [];
+  if (Math.abs(target.x - x) > 30) {
+    steps.push(getUp, { anim: 'walk', moveTo: target.x, gait: 'walk', endPose: 'walk' }, sitDown);
+  }
+  steps.push({ anim: 'jump', leap: target, endPose: 'sit' });
+  return steps;
+}
+
+/** Из любой позы сесть (чтобы потом, например, спрыгнуть). */
+export function toSit(pose: CatPose): Step[] {
+  switch (pose) {
+    case 'sit':
+      return [];
+    case 'walk':
+      return [sitDown];
+    case 'loaf':
+      return [{ anim: 'lie_down', reverse: true, endPose: 'sit' }];
+    case 'sleep':
+      return [{ anim: 'wake_up', endPose: 'sit' }];
+  }
 }
 
 /** Как из текущей позы дойти до точки x (например, к курсору или в центр экрана). */

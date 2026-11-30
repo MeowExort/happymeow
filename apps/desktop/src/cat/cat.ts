@@ -3,9 +3,18 @@
  * этим занимаются renderer.ts и main.ts. Время приходит снаружи (now, мс).
  */
 import type { AnimationName, CatPose, CatSnapshot } from '@happymeow/shared';
-import { goTo, plan, wakeUp, type Rng, type Step } from './brain';
+import { goTo, plan, toSit, wakeUp, type Rng, type Step } from './brain';
 import { Player } from './player';
 import type { SpriteSet } from './sprites';
+import {
+  climbs,
+  FLOOR,
+  floorSurface,
+  follow,
+  surfaceBelow,
+  type Area,
+  type Surface,
+} from './world';
 
 /** Скорость при высоте кота 150 px, px/с. */
 const WALK_SPEED = 75;
@@ -13,12 +22,13 @@ const RUN_SPEED = 300;
 const GRAVITY = 2600;
 /** Кадр «в прыжке», который показываем, пока кота держат мышью (доля длины анимации jump). */
 const HELD_FRAME = 0.42;
+/** В какой части анимации jump кот в воздухе: в это время он перелетает на другое место. */
+const AIR_FROM = 0.3;
+const AIR_TO = 0.62;
+/** На какую высоту кот может запрыгнуть, в высотах кота. */
+const MAX_LEAP_UP = 3;
 
-export interface Bounds {
-  floorY: number;
-  minX: number;
-  maxX: number;
-}
+export type Bounds = Area;
 
 export type CatMode = 'normal' | 'held' | 'falling' | 'away';
 
@@ -42,7 +52,16 @@ export class Cat {
   private sleepStartedAt: number | null = null;
   /** Вызывается, когда кот ушёл за край экрана (переход на другой компьютер). */
   onGone: (() => void) | null = null;
+  /** Вызывается, когда кот ушёл за край к соседнему монитору. */
+  onCross: ((side: 'left' | 'right') => void) | null = null;
   private leaving = false;
+  /** Соседние мониторы, куда кот может уйти сам. */
+  exits: ('left' | 'right')[] = [];
+  /** На чём кот стоит сейчас и какие ещё есть полки (края окон). */
+  surface: Surface;
+  private ledges: Surface[] = [];
+  /** Перелёт во время прыжка: откуда и куда (y — уровень ног на экране). */
+  private flight: { x0: number; y0: number; x1: number } | null = null;
 
   constructor(
     public bounds: Bounds,
@@ -50,6 +69,47 @@ export class Cat {
     private hour: () => number = () => new Date().getHours(),
   ) {
     this.x = (bounds.minX + bounds.maxX) / 2;
+    this.surface = floorSurface(bounds);
+  }
+
+  /** Уровень, на котором стоят лапы (y на экране без учёта подъёма). */
+  groundY(): number {
+    return this.surface.y;
+  }
+
+  onFloor(): boolean {
+    return this.surface.id === FLOOR;
+  }
+
+  /** Сменился экран (другой монитор или разрешение). */
+  setBounds(bounds: Bounds): void {
+    this.bounds = bounds;
+    const floor = floorSurface(bounds);
+    if (this.onFloor()) this.surface = floor;
+  }
+
+  /** Новые полки из окон. Если окно под котом сдвинули — едем с ним, если пропало — падаем. */
+  setLedges(ledges: Surface[]): void {
+    this.ledges = ledges;
+    if (this.onFloor() || this.mode === 'held') return;
+    const next = follow(ledges, this.surface, this.x);
+    if (next) {
+      this.x += next.left - this.surface.left;
+      if (this.flight) {
+        this.flight.x1 += next.left - this.surface.left;
+      }
+      this.lift += next.y - this.surface.y;
+      this.surface = next;
+      return;
+    }
+    // Окно закрыли, свернули или закрыли другим окном: падаем на то, что ниже.
+    const feet = this.surface.y - this.lift;
+    const below = surfaceBelow(ledges, floorSurface(this.bounds), this.x, feet);
+    this.surface = below;
+    this.lift = Math.max(0, below.y - feet);
+    this.flight = null;
+    this.mode = 'falling';
+    this.vy = 0;
   }
 
   /** Половина ширины кота на экране — чтобы не уходить за край. */
@@ -60,8 +120,9 @@ export class Cat {
   }
 
   private walkBounds(): { minX: number; maxX: number } {
-    const hw = this.halfWidth() * 0.6;
-    return { minX: this.bounds.minX + hw, maxX: this.bounds.maxX - hw };
+    // На полу кот может уйти почти к краю, на окне — держится лапами за край.
+    const hw = this.halfWidth() * (this.onFloor() ? 0.6 : 0.45);
+    return { minX: this.surface.x0 + hw, maxX: this.surface.x1 - hw };
   }
 
   /** Попросить кота сделать что-то. Применится сразу, если кот не в середине перехода. */
@@ -102,21 +163,48 @@ export class Cat {
   /** Схватили мышью. */
   grab(): void {
     this.mode = 'held';
+    this.flight = null;
     this.queue = [];
     this.step = null;
     this.pending = null;
     this.leaving = false;
   }
 
-  dragTo(x: number, floorDistance: number): void {
+  /** Тащат мышью: x и уровень лап на экране. */
+  dragTo(x: number, feetY: number): void {
     this.x = x;
-    this.lift = Math.max(0, floorDistance);
+    this.lift = this.surface.y - feetY;
   }
 
-  /** Отпустили: падаем на пол и садимся. */
+  /** Отпустили: падаем на первую поверхность под котом (окно или пол) и садимся. */
   release(): void {
+    const feet = this.surface.y - this.lift;
+    const floor = floorSurface(this.bounds);
+    const below = feet >= floor.y ? floor : surfaceBelow(this.ledges, floor, this.x, feet);
+    this.surface = below;
+    this.lift = Math.max(0, below.y - feet);
     this.mode = 'falling';
     this.vy = 0;
+  }
+
+  /** Подбежать к точке x на полу (например, позвали). С окна сначала спрыгнуть. */
+  comeTo(x: number): void {
+    const { minX, maxX } = this.floorWalk();
+    const target = Math.min(maxX, Math.max(minX, x));
+    if (this.onFloor()) {
+      this.request(() => goTo(this.pose, target, 'run'));
+      return;
+    }
+    this.request(() => [
+      ...toSit(this.pose),
+      { anim: 'jump', leap: { id: FLOOR, x: this.x }, endPose: 'sit' },
+      ...goTo('sit', target, 'run'),
+    ]);
+  }
+
+  private floorWalk(): { minX: number; maxX: number } {
+    const hw = this.halfWidth() * 0.6;
+    return { minX: this.bounds.minX + hw, maxX: this.bounds.maxX - hw };
   }
 
   /** Уйти за ближайший край экрана (кот переходит на другой компьютер). */
@@ -127,22 +215,37 @@ export class Cat {
       ? this.bounds.maxX + this.halfWidth() * 2
       : this.bounds.minX - this.halfWidth() * 2;
     this.leaving = true;
-    this.pending = () => goTo(this.pose, edge, 'walk').slice(0, -1);
+    this.pending = () =>
+      this.onFloor()
+        ? goTo(this.pose, edge, 'walk').slice(0, -1)
+        : [
+            ...toSit(this.pose),
+            { anim: 'jump', leap: { id: FLOOR, x: this.x }, endPose: 'sit' },
+            ...goTo('sit', edge, 'walk').slice(0, -1),
+          ];
     if (this.interruptible()) this.advance(performance.now(), true);
   }
 
   /** Прийти из-за края экрана, продолжив то, что кот делал на другом компьютере. */
-  arrive(snapshot: CatSnapshot | null): void {
-    const fromRight = snapshot ? snapshot.x > 0.5 : this.rng() < 0.5;
+  arrive(snapshot: CatSnapshot | null, from?: 'left' | 'right'): void {
+    const fromRight = from ? from === 'right' : snapshot ? snapshot.x > 0.5 : this.rng() < 0.5;
     this.mode = 'normal';
     this.leaving = false;
     this.lift = 0;
+    this.flight = null;
+    this.surface = floorSurface(this.bounds);
     this.pose = 'walk';
     this.x = fromRight
       ? this.bounds.maxX + this.halfWidth() * 2
       : this.bounds.minX - this.halfWidth() * 2;
     const { minX, maxX } = this.walkBounds();
-    const target = snapshot ? minX + (maxX - minX) * snapshot.x : (minX + maxX) / 2;
+    const target = snapshot
+      ? minX + (maxX - minX) * snapshot.x
+      : from
+        ? fromRight
+          ? maxX - (maxX - minX) * (0.15 + 0.2 * this.rng())
+          : minX + (maxX - minX) * (0.15 + 0.2 * this.rng())
+        : (minX + maxX) / 2;
     const after: Step[] =
       snapshot?.pose === 'sleep' || snapshot?.pose === 'loaf'
         ? [
@@ -183,18 +286,44 @@ export class Cat {
         this.onGone?.();
         return;
       }
-      const { minX, maxX } = this.walkBounds();
+      const walk = this.walkBounds();
+      const floor = floorSurface(this.bounds);
+      const below = this.onFloor()
+        ? undefined
+        : surfaceBelow(
+            this.ledges.filter((l) => l.id !== this.surface.id),
+            floor,
+            this.x,
+            this.surface.y + 1,
+          );
       this.queue = plan({
         pose: this.pose,
         hour: this.hour(),
         quiet: this.quiet,
         x: this.x,
-        minX,
-        maxX,
+        minX: walk.minX,
+        maxX: walk.maxX,
         rng: this.rng,
+        climbs: climbs(
+          this.ledges,
+          this.surface,
+          walk,
+          this.height * MAX_LEAP_UP,
+          this.halfWidth() * 0.6,
+        ),
+        below: below ? { id: below.id, x: this.x } : undefined,
+        exits: this.exits,
       });
     }
     const next = this.queue.shift()!;
+    if (next.leap && !this.startFlight(next.leap)) {
+      // Окна, куда собирались прыгнуть, уже нет: просто сидим дальше.
+      this.queue = [];
+      this.step = null;
+      this.pose = 'sit';
+      this.advance(now, false);
+      return;
+    }
     this.step = next;
     const loops = next.moveTo !== undefined;
     this.player.play(next.anim, now, {
@@ -207,6 +336,47 @@ export class Cat {
     }
     if (next.anim === 'sleep' && this.sleepStartedAt === null) this.sleepStartedAt = now;
     if (next.endPose !== 'sleep') this.sleepStartedAt = null;
+  }
+
+  /** Начать перелёт: кот уже стоит на целевой поверхности, но поднят над ней. */
+  private startFlight(leap: { id: string; x: number }): boolean {
+    const floor = floorSurface(this.bounds);
+    let target: Surface | undefined;
+    if (leap.id === FLOOR) {
+      // Вниз прыгаем на то, что под котом (пол или окно ниже).
+      target = surfaceBelow(
+        this.ledges.filter((l) => l.id !== this.surface.id),
+        floor,
+        leap.x,
+        this.surface.y + 1,
+      );
+    } else {
+      target = this.ledges.find((l) => l.id === leap.id && leap.x >= l.x0 && leap.x <= l.x1);
+    }
+    if (!target) return false;
+    const y0 = this.surface.y - this.lift;
+    this.flight = { x0: this.x, y0, x1: leap.x };
+    this.surface = target;
+    this.lift = target.y - y0;
+    if (Math.abs(leap.x - this.x) > 2) this.facing = leap.x > this.x ? 1 : -1;
+    return true;
+  }
+
+  private updateFlight(progress: number): void {
+    const f = this.flight;
+    if (!f) return;
+    const t = Math.min(1, Math.max(0, (progress - AIR_FROM) / (AIR_TO - AIR_FROM)));
+    const ease = t * t * (3 - 2 * t);
+    this.x = f.x0 + (f.x1 - f.x0) * ease;
+    const rise = Math.max(0, f.y0 - this.surface.y);
+    const arc = Math.max(this.height * 0.25, rise * 0.3) * 4 * t * (1 - t);
+    const feet = f.y0 + (this.surface.y - f.y0) * ease - arc;
+    this.lift = this.surface.y - feet;
+    if (progress >= 1) {
+      this.x = f.x1;
+      this.lift = 0;
+      this.flight = null;
+    }
   }
 
   /** Сдвинуть время вперёд. dt — секунды с прошлого кадра. */
@@ -237,6 +407,14 @@ export class Cat {
       if ((dir > 0 && this.x >= s.moveTo) || (dir < 0 && this.x <= s.moveTo)) {
         this.x = s.moveTo;
         this.pose = s.endPose;
+        if (s.exit) {
+          // Ушёл за край к соседнему монитору.
+          this.mode = 'away';
+          this.step = null;
+          this.queue = [];
+          this.onCross?.(s.exit);
+          return;
+        }
         this.advance(now, false);
       }
       return;
@@ -244,7 +422,12 @@ export class Cat {
     const sprite = this.sprites?.get(s.anim);
     const frames = sprite?.meta.frames.length ?? 60;
     const fps = sprite?.meta.fps ?? 12;
-    if (this.player.frame(now, frames, fps).done) {
+    const done = this.player.frame(now, frames, fps).done;
+    if (this.flight) {
+      const total = (frames / fps) * 1000;
+      this.updateFlight(done ? 1 : this.player.elapsed(now) / total);
+    }
+    if (done) {
       this.pose = s.endPose;
       this.advance(now, false);
     }

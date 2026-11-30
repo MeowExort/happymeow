@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatPose } from '@happymeow/shared';
-import { goTo, isZoomiesTime, plan, seededRng, wakeUp, type Step } from './brain';
+import { goTo, isZoomiesTime, plan, seededRng, toSit, wakeUp, type Step } from './brain';
 
 const base = { x: 500, minX: 100, maxX: 1500, quiet: false };
 
@@ -82,6 +82,54 @@ describe('мозг кота', () => {
       const steps = goTo(pose, 900, 'run');
       expect(checkChain(pose, steps)).toBe('sit');
       expect(steps.some((s) => s.moveTo === 900 && s.anim === 'zoomies')).toBe(true);
+    }
+  });
+
+  it('запрыгивает на окна, спрыгивает с них и уходит на соседний монитор', () => {
+    const rng = seededRng(5);
+    const climbs = [{ id: 'w1', x: 900 }];
+    let climbed = 0;
+    let explored = 0;
+    for (let i = 0; i < 400; i++) {
+      const steps = plan({ ...base, pose: 'sit', hour: 12, rng, climbs, exits: ['right'] });
+      checkChain('sit', steps);
+      const leap = steps.find((s) => s.leap);
+      if (leap) {
+        climbed++;
+        expect(leap.leap).toEqual({ id: 'w1', x: 900 });
+        // Перед прыжком кот подходит под окно.
+        expect(steps.some((s) => s.moveTo === 900)).toBe(true);
+      }
+      const exit = steps.find((s) => s.exit);
+      if (exit) {
+        explored++;
+        expect(exit.exit).toBe('right');
+        expect(exit.moveTo).toBeGreaterThan(base.maxX);
+      }
+    }
+    expect(climbed).toBeGreaterThan(20);
+    expect(explored).toBeGreaterThan(3);
+
+    // На окне: тыгыдыка нет, на другой монитор не уходит, но спрыгивает.
+    let descended = 0;
+    for (let i = 0; i < 400; i++) {
+      const steps = plan({
+        ...base,
+        pose: 'sit',
+        hour: 23,
+        rng,
+        below: { id: 'floor', x: 500 },
+        exits: ['left'],
+      });
+      expect(steps.some((s) => s.anim === 'zoomies' || s.exit)).toBe(false);
+      if (steps.some((s) => s.leap?.id === 'floor')) descended++;
+    }
+    expect(descended).toBeGreaterThan(20);
+  });
+
+  it('из любой позы садится', () => {
+    for (const pose of ['sit', 'loaf', 'sleep', 'walk'] as CatPose[]) {
+      expect(checkChain(pose, toSit(pose))).toBe('sit');
     }
   });
 });

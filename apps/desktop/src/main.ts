@@ -11,6 +11,7 @@ import type { AppSettings } from '@happymeow/shared';
 import { Cat, type Bounds } from './cat/cat';
 import { createEffects, drawCat, type DrawResult } from './cat/renderer';
 import { loadSprites, pickSize } from './cat/sprites';
+import { ledgesFrom, type WindowBox } from './cat/world';
 import { Voice } from './sound/meow';
 import { loadSettings, onSettingsChange, updateSettings } from './settings/store';
 import { Singer } from './sing/singer';
@@ -23,8 +24,11 @@ interface OverlayInfo {
   width: number;
   height: number;
   floorY: number;
+  topY: number;
   minX: number;
   maxX: number;
+  hasLeft?: boolean;
+  hasRight?: boolean;
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>('#cat')!;
@@ -42,13 +46,30 @@ async function overlayInfo(): Promise<OverlayInfo> {
     width: window.innerWidth,
     height: window.innerHeight,
     floorY: window.innerHeight - 8,
+    topY: 0,
     minX: 0,
     maxX: window.innerWidth,
   };
 }
 
 function boundsFrom(info: OverlayInfo): Bounds {
-  return { floorY: info.floorY, minX: info.minX, maxX: info.maxX };
+  return { floorY: info.floorY, topY: info.topY, minX: info.minX, maxX: info.maxX };
+}
+
+/** Новый экран (переехали на другой монитор или поменялось разрешение). */
+function applyInfo(info: OverlayInfo): void {
+  cat.setBounds(boundsFrom(info));
+  cat.exits = [
+    ...(info.hasLeft ? ['left' as const] : []),
+    ...(info.hasRight ? ['right' as const] : []),
+  ];
+  updateLedges();
+}
+
+// ---- Окна других программ: по их верхнему краю кот может ходить ----
+let windowBoxes: WindowBox[] = [];
+function updateLedges(): void {
+  cat.setLedges(ledgesFrom(windowBoxes, cat.bounds, cat.height, cat.halfWidth() * 1.2));
 }
 
 function resizeCanvas(): void {
@@ -62,13 +83,15 @@ let settings: AppSettings = loadSettings();
 let sync: SyncHandle | null = null;
 const voice = new Voice();
 const fx = createEffects();
-const cat = new Cat(boundsFrom(await overlayInfo()));
+const firstInfo = await overlayInfo();
+const cat = new Cat(boundsFrom(firstInfo));
 
 function applySettings(next: AppSettings, previous?: AppSettings): void {
   settings = next;
   cat.quiet = next.quiet;
   cat.hidden = next.hidden;
   cat.height = next.catHeight;
+  updateLedges();
   voice.enabled = next.sound && !next.quiet;
   voice.volume = next.volume;
   if (!previous || previous.style !== next.style || previous.catHeight !== next.catHeight) {
@@ -172,9 +195,44 @@ canvas.addEventListener('pointermove', (e) => {
     voice.meow({ short: true });
   }
   if (drag.moved) {
-    cat.dragTo(e.clientX - drag.dx, cat.bounds.floorY - e.clientY - cat.height * 0.35);
+    // Утащили за край экрана — окно кота переезжает на монитор под курсором.
+    if (inTauri && (e.clientX < 0 || e.clientX >= window.innerWidth)) void followCursorMonitor();
+    cat.dragTo(e.clientX - drag.dx, e.clientY + cat.height * 0.35);
   }
 });
+
+let movingMonitor = false;
+async function followCursorMonitor(): Promise<boolean> {
+  if (movingMonitor) return false;
+  movingMonitor = true;
+  try {
+    const info = await invoke<OverlayInfo | null>('move_overlay', { target: 'cursor' });
+    if (info) applyInfo(info);
+    return !!info;
+  } catch {
+    return false;
+  } finally {
+    movingMonitor = false;
+  }
+}
+
+// Кот сам ушёл за край к соседнему монитору: переезжаем туда и входим с другой стороны.
+cat.onCross = (side) => {
+  void (async () => {
+    let info: OverlayInfo | null = null;
+    try {
+      info = inTauri ? await invoke<OverlayInfo | null>('move_overlay', { target: side }) : null;
+    } catch {
+      info = null;
+    }
+    if (info) {
+      applyInfo(info);
+      cat.arrive(null, side === 'right' ? 'left' : 'right');
+    } else {
+      cat.arrive(null, side);
+    }
+  })();
+};
 
 canvas.addEventListener('pointerup', (e) => {
   if (!drag) return;
@@ -207,7 +265,8 @@ function reactToCursor(now: number): void {
     if (cat.pose === 'sit' && Math.random() < 0.5) cat.groom();
     return;
   }
-  const nearFloor = pointer.y > cat.bounds.floorY - 250 && pointer.y <= cat.bounds.floorY;
+  const ground = cat.groundY();
+  const nearFloor = pointer.y > ground - 250 && pointer.y <= ground;
   const dist = Math.abs(pointer.x - cat.x);
   if (
     !settings.quiet &&
@@ -246,19 +305,23 @@ if (inTauri) {
         change({ hidden: !settings.hidden });
         break;
       case 'call':
-        callCat();
+        void callCat();
         break;
     }
   });
 }
 
-function callCat(): void {
+/** «Позвать Хэппи»: кот прибегает на монитор, где курсор, поближе к курсору. */
+async function callCat(): Promise<void> {
   if (settings.hidden) change({ hidden: false });
-  if (cat.mode === 'away') {
-    sync?.claim();
-    cat.arrive(null);
+  const moved = inTauri && (await followCursorMonitor());
+  if (cat.mode === 'away' || moved) {
+    if (cat.mode === 'away') sync?.claim();
+    const center = (cat.bounds.minX + cat.bounds.maxX) / 2;
+    cat.arrive(null, pointer.x > center ? 'right' : 'left');
   } else {
-    cat.walkTo((cat.bounds.minX + cat.bounds.maxX) / 2, 'run');
+    const x = pointer.x >= 0 ? pointer.x : (cat.bounds.minX + cat.bounds.maxX) / 2;
+    cat.comeTo(x);
   }
   voice.meow();
 }
@@ -311,11 +374,19 @@ if (inTauri) {
 // ---- Главный цикл ----
 window.addEventListener('resize', async () => {
   resizeCanvas();
-  cat.bounds = boundsFrom(await overlayInfo());
+  applyInfo(await overlayInfo());
 });
+
+if (inTauri) {
+  await listen<WindowBox[]>('windows', (e) => {
+    windowBoxes = e.payload;
+    updateLedges();
+  });
+}
 
 resizeCanvas();
 applySettings(settings);
+applyInfo(firstInfo);
 void startAccount();
 
 let lastTime = performance.now();
@@ -332,4 +403,16 @@ function frame(now: number): void {
 requestAnimationFrame(frame);
 
 // Для отладки из консоли.
-Object.assign(window, { happy: { cat, voice, singer, change } });
+Object.assign(window, {
+  happy: {
+    cat,
+    voice,
+    singer,
+    change,
+    /** Подставить окна вручную (в браузере их нет): happy.setWindows([{id, x, y, width, height}]). */
+    setWindows: (boxes: WindowBox[]) => {
+      windowBoxes = boxes;
+      updateLedges();
+    },
+  },
+});

@@ -27,7 +27,7 @@ export function drawCat(
   if (cat.hidden || cat.mode === 'away') return null;
   const { anim, index } = cat.currentFrame(now);
   const sprite = cat.sprites?.get(anim);
-  const floorY = cat.bounds.floorY - cat.lift;
+  const floorY = cat.groundY() - cat.lift;
 
   // Пение: кот слегка «приседает и тянется» в такт.
   fx.bounce = Math.max(0, fx.bounce - dt * 4);

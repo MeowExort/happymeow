@@ -1,6 +1,8 @@
 mod hit;
+mod monitors;
 mod overlay;
 mod tray;
+mod wins;
 
 use tauri::Manager;
 
@@ -21,9 +23,11 @@ pub fn run() {
             None,
         ))
         .manage(overlay::CatRect::default())
+        .manage(overlay::CurrentMonitor::default())
         .invoke_handler(tauri::generate_handler![
             overlay::set_cat_rect,
             overlay::overlay_info,
+            overlay::move_overlay,
             tray::set_tray_state,
             tray::open_settings_window,
             tray::quit_app,
@@ -36,6 +40,7 @@ pub fn run() {
             overlay::create_cat_window(app.handle())?;
             tray::create(app.handle())?;
             overlay::start_cursor_watch(app.handle().clone());
+            overlay::start_window_watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
