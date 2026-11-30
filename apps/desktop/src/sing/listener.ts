@@ -30,6 +30,8 @@ export class PcmAnalyser {
   private tempoCache: { at: number; value: Tempo | null } = { at: 0, value: null };
   /** Громкость (RMS) последних кадров, сглаженная. */
   level = 0;
+  /** Когда последний раз звук был громче тишины. */
+  loudAt = -Infinity;
   /** Когда пришёл последний кусок звука. */
   heardAt = -Infinity;
 
@@ -83,6 +85,7 @@ export class PcmAnalyser {
     for (let i = 0; i < frame.length; i++) energy += frame[i]! * frame[i]!;
     const rms = Math.sqrt(energy / frame.length);
     this.level = this.level * 0.8 + rms * 0.2;
+    if (rms > 0.004) this.loudAt = this.heardAt;
     const bins = Math.min(FRAME / 2, Math.floor((BAND_HZ / this.rate) * FRAME));
     const spectrum = spectrumDb(frame, bins);
     const flux = this.prev ? spectralFlux(this.prev, spectrum) : 0;
@@ -106,6 +109,14 @@ export class PcmAnalyser {
   mute(untilMs: number): void {
     this.detector.mute(untilMs);
     this.deafUntil = untilMs;
+  }
+
+  /** Музыка кончилась: забыть ритм и мелодию, чтобы следующий звук не выдать за музыку. */
+  forget(): void {
+    this.tracker?.reset();
+    this.tempoCache = { at: 0, value: null };
+    this.melody = new MelodyTracker();
+    this.level = 0;
   }
 
   reset(): void {

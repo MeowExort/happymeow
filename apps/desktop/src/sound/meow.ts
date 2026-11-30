@@ -8,8 +8,6 @@
  * «м-и-а-у». Мурчание синтезировано.
  */
 
-import { pickForNote, SungNote } from './sing';
-
 import { detectPitch } from '../sing/analysis';
 
 export interface MeowOptions {
@@ -172,6 +170,14 @@ export function pickSample(
   const want = opts.short ? 'short' : 'long';
   let pool = samples.map((s, index) => ({ s, index })).filter((x) => x.s.kind === want);
   if (pool.length === 0) pool = samples.map((s, index) => ({ s, index }));
+  // В ноту попадают только записи, которые не надо менять сильнее допустимого.
+  if (opts.sung && opts.pitch) {
+    const inRange = pool.filter(({ s }) => {
+      const r = opts.pitch! / s.pitch;
+      return r >= RATE_RANGE[0] && r <= RATE_RANGE[1];
+    });
+    if (inRange.length) pool = inRange;
+  }
   const clamp = (r: number) => Math.min(RATE_RANGE[1], Math.max(RATE_RANGE[0], r));
   const rateFor = (s: MeowSample) =>
     opts.pitch ? clamp(opts.pitch / s.pitch) : 0.92 + random() * 0.16;
@@ -199,7 +205,7 @@ function playSample(
   const t0 = ctx.currentTime + 0.01;
   const natural = buffer.duration / rate;
   // Для пения не тянем ноту дольше нужного: плавно гасим.
-  const length = opts.sung && opts.duration ? Math.min(natural, opts.duration * 1.25) : natural;
+  const length = opts.sung && opts.duration ? Math.min(natural, opts.duration) : natural;
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.playbackRate.value = rate;
@@ -213,12 +219,6 @@ function playSample(
   source.connect(g).connect(dest);
   source.start(t0);
   source.stop(t0 + length + 0.02);
-}
-
-/** Нота, которую кот тянет: её можно перевести на другую высоту и отпустить. */
-export interface HeldNote {
-  glide(freq: number): void;
-  release(): void;
 }
 
 /** Высота ровной середины записи: её и тянем. Если сильно расходится с указанной, верим указанной. */
@@ -293,24 +293,6 @@ export class Voice {
     }
     const pitch = opts.pitch ?? 560 + Math.random() * 160;
     meow(this.context, this.output(), { ...opts, pitch });
-  }
-
-  /** Запеть ноту и тянуть её, пока не отпустят. Без записей или без звука — null. */
-  sing(freq: number, volume = 0.45): HeldNote | null {
-    if (!this.enabled) return null;
-    const index = pickForNote(this.samples, freq);
-    if (index === null) {
-      this.meow({ pitch: freq, duration: 0.4, sung: true });
-      return null;
-    }
-    return new SungNote(
-      this.context,
-      this.output(),
-      this.buffers[index]!,
-      this.samples[index]!,
-      freq,
-      volume,
-    );
   }
 
   purr(seconds?: number): void {

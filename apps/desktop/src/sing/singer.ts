@@ -1,6 +1,6 @@
 /**
- * Подпевание: слушаем музыку, находим ведущую ноту и поём её мяуканьем в кошачьей октаве,
- * пока она звучит. Заодно держим ровные часы доли, по ним кот кивает.
+ * Подпевание: слушаем музыку, находим ведущую ноту и коротко мяукаем её в кошачьей октаве
+ * на доли, фразами с паузами. Заодно держим ровные часы доли, по ним кот кивает.
  *
  * Источники:
  *  - системный звук: то, что играет компьютер (музыка, видео). Его снимает приложение
@@ -8,9 +8,10 @@
  *  - демо-песенка: встроенная мелодия, чтобы проверить пение без музыки.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { HeldNote, Voice } from '../sound/meow';
+import type { Voice } from '../sound/meow';
 import type { Tempo } from './analysis';
 import { BeatClock, type BeatState } from './beat';
+import { MusicGate, Phrases, SYLLABLE_MS } from './gate';
 import { PcmAnalyser, type HeardOnset } from './listener';
 import { catFreq, type MelodyEvent } from './melody';
 
@@ -19,14 +20,6 @@ export type SingSource = 'system' | 'demo';
 /** Где окно кота оставляет окну настроек причину, по которой не вышло подпевать. */
 export const SING_ERROR_KEY = 'happymeow.singError';
 
-/** Ровный ритм с такой уверенностью бывает у музыки (0,4–0,6), а у речи не выше 0,2. */
-const RHYTHM = 0.25;
-/** Сколько ещё поём, если ритм на время пропал, мс. */
-const RHYTHM_HOLD = 6000;
-/** Слог моложе этого не начинаем заново, а переводим на новую ноту, мс. */
-const MIN_SYLLABLE = 280;
-/** Дольше одну ноту не тянем: надо вдохнуть, мс. */
-const MAX_SYLLABLE = 4000;
 /** После такой паузы октаву выбираем заново, мс. */
 const PHRASE_GAP = 3000;
 
@@ -86,11 +79,12 @@ export class Singer {
   private timer: number | null = null;
   private clock = new BeatClock();
   private lastTempo: Tempo | null = null;
-  /** Когда последний раз слышали ровный ритм: без него это речь или шум. */
-  private rhythmAt = -Infinity;
-  private note: HeldNote | null = null;
+  private gate = new MusicGate();
+  private phrases = new Phrases();
+  /** Нота, которая сейчас звучит в музыке (класс 0..11), и её сила. */
+  private heard: { pitchClass: number; strength: number } | null = null;
   private singing = false;
-  private syllableAt = -Infinity;
+  private singingUntil = -Infinity;
   private lastNoteAt = -Infinity;
   private freq: number | null = null;
   private lastLevelReport = 0;
@@ -143,13 +137,10 @@ export class Singer {
       if (midi > 0) {
         const t = ctx.currentTime + delay;
         pluck(ctx, bus, 440 * Math.pow(2, (midi - 69) / 12), t, length * 0.9);
-        at(delay, () => this.startNote(midi % 12, 0.7));
-      } else {
-        at(delay, () => this.endNote());
+        at(delay, () => this.syllable(midi % 12, 0.7, SYLLABLE_MS[1]));
       }
       delay += length;
     }
-    at(delay, () => this.endNote());
     this.demoEndsAt = performance.now() + delay * 1000 + 500;
     this.loop();
   }
@@ -163,7 +154,7 @@ export class Singer {
     );
     this.pcm = pcm;
     this.clock.reset();
-    this.rhythmAt = -Infinity;
+    this.forget();
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = (chunk) => {
       if (this.pcm !== pcm) return;
@@ -199,45 +190,31 @@ export class Singer {
   }
 
   private heardMelody(event: MelodyEvent): void {
-    const pcm = this.pcm;
-    if (!pcm) return;
-    if (
-      event.kind === 'end' ||
-      !this.canSing() ||
-      performance.now() - this.rhythmAt > RHYTHM_HOLD
-    ) {
-      this.endNote();
-      return;
-    }
-    this.startNote(event.pitchClass, event.strength);
+    this.heard =
+      event.kind === 'note' ? { pitchClass: event.pitchClass, strength: event.strength } : null;
   }
 
-  /** Запеть ноту: новым слогом или, если слог только начался, плавным переходом. */
-  private startNote(pitchClass: number, strength: number): void {
+  /** Спеть один короткий слог. */
+  private syllable(pitchClass: number, strength: number, lengthMs: number): void {
     const now = performance.now();
     if (now - this.lastNoteAt > PHRASE_GAP) this.freq = null;
     this.freq = catFreq(pitchClass, this.freq);
     this.lastNoteAt = now;
-    if (this.note && now - this.syllableAt < MIN_SYLLABLE) {
-      this.note.glide(this.freq);
-      return;
-    }
-    this.note?.release();
-    this.note = this.voice.sing(this.freq);
-    this.syllableAt = now;
+    this.voice.meow({ pitch: this.freq, duration: lengthMs / 1000, sung: true, short: true });
+    this.singingUntil = now + lengthMs;
     this.setSinging(true);
     this.events.onNote(strength, this.freq);
-    if (this.source === 'system' && this.hearsSelf) {
-      // Себя слышно в захвате: поём коротко и пока не слушаем.
-      this.pcm?.mute(now + 500);
-      window.setTimeout(() => this.endNote(), 350);
-    }
+    // Себя слышно в захвате: пока поём, не слушаем.
+    if (this.source === 'system' && this.hearsSelf) this.pcm?.mute(now + lengthMs + 120);
   }
 
-  private endNote(): void {
-    this.note?.release();
-    this.note = null;
-    this.setSinging(false);
+  /** Музыка кончилась: забыть ритм, ноту и фразу. */
+  private forget(): void {
+    this.gate.reset();
+    this.clock.reset();
+    this.phrases.reset();
+    this.heard = null;
+    this.lastTempo = null;
   }
 
   private setSinging(on: boolean): void {
@@ -253,7 +230,7 @@ export class Singer {
 
   private tick(): void {
     const now = performance.now();
-    if (this.singing && (now - this.syllableAt > MAX_SYLLABLE || !this.canSing())) this.endNote();
+    if (this.singing && now > this.singingUntil) this.setSinging(false);
     if (this.source === 'demo') {
       if (now > this.demoEndsAt) {
         this.stop();
@@ -263,20 +240,34 @@ export class Singer {
     }
     const pcm = this.pcm;
     if (!pcm) return;
-    // Система перестала присылать звук (тишина): ноту не тянем.
-    if (this.singing && now - pcm.heardAt > 300) this.endNote();
+    if (now - pcm.loudAt < 100) this.gate.loud(now);
+    if (this.gate.silence(now)) {
+      pcm.forget();
+      this.forget();
+    }
     const tempo = pcm.tempo(now);
     const loud = pcm.level > 0.004;
     if (tempo !== this.lastTempo) {
       this.lastTempo = tempo;
-      if (loud) this.clock.update(tempo, now);
-      if (loud && tempo && tempo.confidence > RHYTHM) this.rhythmAt = now;
+      if (loud) {
+        this.clock.update(tempo, now);
+        this.gate.tempo(tempo, now);
+      }
     }
     if (now - this.lastLevelReport > 200) {
       this.lastLevelReport = now;
       const bpm = tempo && tempo.confidence > 0.3 && loud ? Math.round(tempo.bpm) : null;
       this.events.onLevel?.(pcm.level, bpm);
     }
+    this.maybeSing(now);
+  }
+
+  private maybeSing(now: number): void {
+    const beat = this.clock.state(now);
+    if (!beat || !this.heard || !this.gate.isMusic(now)) return;
+    if (!this.canSing()) return;
+    const length = this.phrases.next(beat.position, beat.periodMs, now);
+    if (length !== null) this.syllable(this.heard.pitchClass, this.heard.strength, length);
   }
 
   stop(): void {
@@ -284,7 +275,7 @@ export class Singer {
     this.timer = null;
     for (const t of this.demoTimers) window.clearTimeout(t);
     this.demoTimers = [];
-    this.endNote();
+    this.setSinging(false);
     this.demoBus?.disconnect();
     this.demoBus = null;
     this.pcm = null;
