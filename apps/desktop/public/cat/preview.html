@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Хэппи: все анимации</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:16px;background:#fafafa}
+h2{margin:24px 0 8px}
+.grid{display:flex;flex-wrap:wrap;gap:12px}
+figure{margin:0;text-align:center}
+canvas{background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid #ccc}
+</style></head><body>
+<h1>Хэппи: все анимации</h1>
+<p>Кадры на клетчатом фоне: клетка видна там, где фон прозрачный. Красная точка — точка опоры (пол).</p>
+<div id="root"></div>
+<script type="module">
+const styles = ["cartoon", "chibi"];
+const root = document.getElementById('root');
+const items = [];
+for (const style of styles) {
+  const index = await (await fetch(`${style}/256/index.json`)).json();
+  const h = document.createElement('h2'); h.textContent = style; root.append(h);
+  const grid = document.createElement('div'); grid.className = 'grid'; root.append(grid);
+  for (const file of Object.values(index.animations)) {
+    const meta = await (await fetch(`${style}/256/${file}`)).json();
+    const img = new Image(); img.src = `${style}/256/${meta.image}`; await img.decode();
+    const fig = document.createElement('figure');
+    const c = document.createElement('canvas'); c.width = meta.cellWidth; c.height = meta.cellHeight;
+    const cap = document.createElement('figcaption'); cap.textContent = meta.name;
+    fig.append(c, cap); grid.append(fig);
+    items.push({ meta, img, ctx: c.getContext('2d') });
+  }
+}
+const start = performance.now();
+function tick(now) {
+  for (const { meta, img, ctx } of items) {
+    let i = Math.floor(((now - start) / 1000) * meta.fps);
+    i = meta.loop ? i % meta.frames.length : Math.min(i % (meta.frames.length + 12), meta.frames.length - 1);
+    const f = meta.frames[i];
+    ctx.clearRect(0, 0, meta.cellWidth, meta.cellHeight);
+    ctx.drawImage(img, f.x, f.y, meta.cellWidth, meta.cellHeight, 0, 0, meta.cellWidth, meta.cellHeight);
+    ctx.fillStyle = 'red'; ctx.fillRect(meta.anchorX - 2, meta.anchorY - 2, 4, 4);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script></body></html>

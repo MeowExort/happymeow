@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "style": "cartoon",
+  "size": 256,
+  "animations": {
+    "walk": "walk.json",
+    "zoomies": "zoomies.json",
+    "idle": "idle.json",
+    "groom": "groom.json",
+    "lie_down": "lie_down.json",
+    "fall_asleep": "fall_asleep.json",
+    "sleep": "sleep.json",
+    "wake_up": "wake_up.json",
+    "stretch": "stretch.json",
+    "jump": "jump.json",
+    "get_up": "get_up.json"
+  }
+}
