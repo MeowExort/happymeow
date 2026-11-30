@@ -11,6 +11,8 @@ export interface AppSettings {
   quiet: boolean;
   /** Подпевать музыке. */
   sing: boolean;
+  /** Смотреть видео вместе с человеком. */
+  watchVideo: boolean;
   /** Кот спрятан. */
   hidden: boolean;
   /** Высота кота на экране в логических пикселях. */
@@ -23,6 +25,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   volume: 0.6,
   quiet: false,
   sing: false,
+  watchVideo: true,
   hidden: false,
   catHeight: 150,
 };
@@ -33,7 +36,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') return s;
   const r = raw as Record<string, unknown>;
   if (r.style === 'cartoon' || r.style === 'chibi') s.style = r.style;
-  for (const key of ['sound', 'quiet', 'sing', 'hidden'] as const) {
+  for (const key of ['sound', 'quiet', 'sing', 'watchVideo', 'hidden'] as const) {
     if (typeof r[key] === 'boolean') s[key] = r[key];
   }
   if (typeof r.volume === 'number' && Number.isFinite(r.volume)) {

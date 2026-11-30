@@ -12,6 +12,7 @@ import { Cat, type Bounds } from './cat/cat';
 import { createEffects, drawCat, onBeat, type DrawResult } from './cat/renderer';
 import { loadSprites, pickSize } from './cat/sprites';
 import { ledgesFrom, type WindowBox } from './cat/world';
+import { Debounce, findVideo, seatFor, type MediaState } from './watch/video';
 import { Voice } from './sound/meow';
 import { loadSettings, onSettingsChange, updateSettings } from './settings/store';
 import { SING_ERROR_KEY, Singer } from './sing/singer';
@@ -138,6 +139,13 @@ const singer = new Singer(voice, {
       });
     }
   },
+  onStartle: () => {
+    const now = performance.now();
+    if (!cat.watching || now - lastStartle < 20000) return;
+    lastStartle = now;
+    fx.bounce = 1;
+    if (Math.random() < 0.4) voice.meow({ short: true });
+  },
   onBeat: (_index, period) => {
     if (cat.pose === 'sit' || cat.pose === 'loaf') onBeat(fx, period);
   },
@@ -157,6 +165,22 @@ const singer = new Singer(voice, {
     }
   },
 });
+
+singer.canSing = () => !cat.watching;
+let lastStartle = 0;
+
+// ---- Смотрим видео вместе ----
+let media: MediaState = { playing: false, kind: null, app: '' };
+const videoDebounce = new Debounce();
+window.setInterval(() => {
+  const place =
+    settings.watchVideo && !settings.hidden && cat.mode !== 'away'
+      ? findVideo(media, windowBoxes, cat.bounds)
+      : null;
+  const on = videoDebounce.update(!!place, performance.now());
+  if (on && place) cat.watchVideo(seatFor(place, cat.bounds, cat.halfWidth()));
+  else if (!on && cat.watching) cat.watchVideo(null);
+}, 1000);
 
 // ---- Мышь ----
 let lastDraw: DrawResult | null = null;
@@ -397,6 +421,9 @@ window.addEventListener('resize', async () => {
 });
 
 if (inTauri) {
+  await listen<MediaState>('media', (e) => {
+    media = e.payload;
+  });
   await listen<WindowBox[]>('windows', (e) => {
     windowBoxes = e.payload;
     updateLedges();

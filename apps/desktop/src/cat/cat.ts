@@ -202,6 +202,53 @@ export class Cat {
     ]);
   }
 
+  /** Кот смотрит видео вместе с вами: где сидеть и куда смотреть. */
+  watching: { x: number; face: 1 | -1 } | null = null;
+
+  /** Сесть смотреть видео (или перестать, если null). */
+  watchVideo(target: { x: number; face: 1 | -1 } | null): void {
+    const was = this.watching;
+    this.watching = target;
+    if (!target) {
+      if (was)
+        this.request(() => (this.hasBackView() ? [{ anim: 'watch_end', endPose: 'sit' }] : []));
+      return;
+    }
+    const { minX, maxX } = this.floorWalk();
+    const x = Math.min(maxX, Math.max(minX, target.x));
+    if (was && Math.abs(this.x - x) < this.halfWidth()) return;
+    this.request(() => [
+      ...(this.onFloor()
+        ? goTo(this.pose, x, 'walk')
+        : [
+            ...toSit(this.pose),
+            { anim: 'jump', leap: { id: FLOOR, x: this.x }, endPose: 'sit' } as Step,
+            ...goTo('sit', x, 'walk'),
+          ]),
+      ...this.watchSteps(true),
+    ]);
+  }
+
+  /** Есть ли анимация «сидит спиной и смотрит в экран». */
+  private hasBackView(): boolean {
+    return !!this.sprites?.get('watch') && !!this.sprites.get('watch_start');
+  }
+
+  private watchSteps(first: boolean): Step[] {
+    const face = this.watching?.face;
+    if (this.hasBackView()) {
+      return [
+        ...(first ? [{ anim: 'watch_start', endPose: 'sit', face } as Step] : []),
+        { anim: 'watch', durationMs: 30000, endPose: 'sit' },
+      ];
+    }
+    // Анимации со спины нет: смотрит сбоку, иногда умывается.
+    return [
+      ...(!first && this.rng() < 0.15 ? [{ anim: 'groom', endPose: 'sit', face } as Step] : []),
+      { anim: 'idle', durationMs: 20000, endPose: 'sit', face },
+    ];
+  }
+
   private floorWalk(): { minX: number; maxX: number } {
     const hw = this.halfWidth() * 0.6;
     return { minX: this.bounds.minX + hw, maxX: this.bounds.maxX - hw };
@@ -286,35 +333,44 @@ export class Cat {
         this.onGone?.();
         return;
       }
-      const walk = this.walkBounds();
-      const floor = floorSurface(this.bounds);
-      const below = this.onFloor()
-        ? undefined
-        : surfaceBelow(
-            this.ledges.filter((l) => l.id !== this.surface.id),
-            floor,
-            this.x,
-            this.surface.y + 1,
-          );
-      this.queue = plan({
-        pose: this.pose,
-        hour: this.hour(),
-        quiet: this.quiet,
-        x: this.x,
-        minX: walk.minX,
-        maxX: walk.maxX,
-        rng: this.rng,
-        climbs: climbs(
-          this.ledges,
-          this.surface,
-          walk,
-          this.height * MAX_LEAP_UP,
-          this.halfWidth() * 0.6,
-        ),
-        below: below ? { id: below.id, x: this.x } : undefined,
-        exits: this.exits,
-      });
+      this.queue = this.watching && this.pose === 'sit' ? this.watchSteps(false) : this.think();
     }
+    this.startNext(now);
+  }
+
+  /** Что делать дальше по своей воле (см. brain.ts). */
+  private think(): Step[] {
+    const walk = this.walkBounds();
+    const floor = floorSurface(this.bounds);
+    const below = this.onFloor()
+      ? undefined
+      : surfaceBelow(
+          this.ledges.filter((l) => l.id !== this.surface.id),
+          floor,
+          this.x,
+          this.surface.y + 1,
+        );
+    return plan({
+      pose: this.pose,
+      hour: this.hour(),
+      quiet: this.quiet,
+      x: this.x,
+      minX: walk.minX,
+      maxX: walk.maxX,
+      rng: this.rng,
+      climbs: climbs(
+        this.ledges,
+        this.surface,
+        walk,
+        this.height * MAX_LEAP_UP,
+        this.halfWidth() * 0.6,
+      ),
+      below: below ? { id: below.id, x: this.x } : undefined,
+      exits: this.exits,
+    });
+  }
+
+  private startNext(now: number): void {
     const next = this.queue.shift()!;
     if (next.leap && !this.startFlight(next.leap)) {
       // Окна, куда собирались прыгнуть, уже нет: просто сидим дальше.
@@ -333,6 +389,8 @@ export class Cat {
     });
     if (next.moveTo !== undefined) {
       this.facing = next.moveTo >= this.x ? 1 : -1;
+    } else if (next.face) {
+      this.facing = next.face;
     }
     if (next.anim === 'sleep' && this.sleepStartedAt === null) this.sleepStartedAt = now;
     if (next.endPose !== 'sleep') this.sleepStartedAt = null;

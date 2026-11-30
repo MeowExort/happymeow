@@ -29,6 +29,8 @@ windows-sys = { version = "0.61", features = [
 ] }
 # Системный звук для подпевания (см. src/listen.rs).
 cpal = "0.16"
+# Что сейчас играет (см. src/media.rs).
+windows = { version = "0.61", features = ["Foundation", "Foundation_Collections", "Media", "Media_Control", "Win32_System_WinRT"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = "0.3"

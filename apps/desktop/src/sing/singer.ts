@@ -23,6 +23,8 @@ export interface SingerEvents {
   onError?: (message: string) => void;
   /** Доля такта: кот качается. `index` растёт с каждой долей, `period` — длина доли, мс. */
   onBeat?: (index: number, period: number) => void;
+  /** Резкий громкий звук, когда петь нельзя (кот смотрит видео). */
+  onStartle?: () => void;
   /** Громкость услышанного звука (0..1) и темп, если он слышен. Несколько раз в секунду. */
   onLevel?: (level: number, bpm: number | null) => void;
 }
@@ -143,7 +145,12 @@ export class Singer {
   /** Услышали начало ноты в системном звуке: подпеваем, но не на каждую. */
   private heard(note: HeardNote): void {
     const pcm = this.pcm;
-    if (!pcm || !this.canSing()) return;
+    if (!pcm) return;
+    if (!this.canSing()) {
+      // Кот смотрит видео: на резкий громкий звук только вздрагивает.
+      if (note.strength > 0.9) this.events.onStartle?.();
+      return;
+    }
     if (note.strength < 0.45 || note.time - this.lastMeow < 650) return;
     const tempo = pcm.tempo();
     if (tempo && tempo.confidence > 0.3) {

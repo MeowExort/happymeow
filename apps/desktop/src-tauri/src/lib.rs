@@ -1,11 +1,12 @@
 mod hit;
 mod listen;
+mod media;
 mod monitors;
 mod overlay;
 mod tray;
 mod wins;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Окно, в котором живёт кот.
 pub const CAT_WINDOW: &str = "cat";
@@ -51,6 +52,10 @@ pub fn run() {
             tray::create(app.handle())?;
             overlay::start_cursor_watch(app.handle().clone());
             overlay::start_window_watch(app.handle().clone());
+            let handle = app.handle().clone();
+            media::watch(move |state| {
+                let _ = handle.emit_to(CAT_WINDOW, "media", state);
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -19,6 +19,10 @@ export const ANIMATIONS = [
   'walk',
   'zoomies',
   'jump',
+  // Смотрит видео вместе с вами: поворачивается спиной, смотрит в экран, поворачивается обратно.
+  'watch_start',
+  'watch',
+  'watch_end',
 ] as const;
 
 export type AnimationName = (typeof ANIMATIONS)[number];
