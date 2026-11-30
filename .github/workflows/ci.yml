@@ -73,15 +73,19 @@ jobs:
       matrix:
         include:
           - name: Windows
+            slug: windows
             os: windows-latest
             args: ''
           - name: macOS (Apple Silicon)
+            slug: macos-apple-silicon
             os: macos-latest
             args: '--target aarch64-apple-darwin'
           - name: macOS (Intel)
+            slug: macos-intel
             os: macos-latest
             args: '--target x86_64-apple-darwin'
           - name: Linux
+            slug: linux
             os: ubuntu-22.04
             args: ''
     runs-on: ${{ matrix.os }}
@@ -108,7 +112,7 @@ jobs:
         run: pnpm --filter @happymeow/desktop tauri build ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
-          name: happymeow-${{ matrix.os }}-${{ strategy.job-index }}
+          name: happymeow-${{ matrix.slug }}
           path: |
             apps/desktop/src-tauri/target/**/release/bundle/**/*.msi
             apps/desktop/src-tauri/target/**/release/bundle/**/*.exe
